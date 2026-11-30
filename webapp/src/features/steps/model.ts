@@ -508,6 +508,13 @@ export const STEP_ITEMS: ReadonlyArray<StepItem> = [
     description:
       'Отобранные извещения компании читает Gemini 3.1 Pro. Быстрая модель остаётся на остальных задачах.',
   },
+  {
+    category: 'Версия · v0.72',
+    title: 'Ссылка и отчёт по закупке',
+    badge: 'Tenders',
+    description:
+      'В ответе под карточкой есть страница извещения на zakupki.gov.ru, а весь ответ скачивается отчётом со ссылками. В карточке компании длинный рассказ можно преобразовать в задание для поиска.',
+  },
 ]
 
 export function stepVersion(item: StepItem): string {

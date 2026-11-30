@@ -5,7 +5,7 @@ import { SettingsCanvas, SettingsEntry } from '@/components/settings-canvas'
 import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/features/auth'
 
-import { createCompany, deleteCompany, loadCompanies, updateCompany, type Company } from './api'
+import { createCompany, deleteCompany, loadCompanies, rewriteCompanyPrompt, updateCompany, type Company } from './api'
 import { notifyCompanyCatalog } from './selection'
 
 export function CompaniesPage({ user }: { user: UserDto }) {
@@ -140,6 +140,10 @@ export function CompaniesPage({ user }: { user: UserDto }) {
               setError(reason instanceof Error ? reason.message : 'Не удалось удалить')
             })
           }}
+          onRewrite={async (name, text) => {
+            const result = await rewriteCompanyPrompt(transport, name, text)
+            return result.prompt
+          }}
           onSave={async (patch) => {
             const saved = await updateCompany(transport, opened.id, patch)
             replace(saved)
@@ -155,16 +159,19 @@ function CompanyDialog({
   company,
   onClose,
   onDelete,
+  onRewrite,
   onSave,
 }: {
   company: Company
   onClose: () => void
   onDelete: () => void
+  onRewrite: (name: string, text: string) => Promise<string>
   onSave: (patch: { name: string; prompt: string }) => Promise<void>
 }) {
   const [name, setName] = useState(company.name)
   const [prompt, setPrompt] = useState(company.prompt)
   const [pending, setPending] = useState(false)
+  const [rewriting, setRewriting] = useState(false)
   const [error, setError] = useState('')
 
   async function save() {
@@ -178,10 +185,24 @@ function CompanyDialog({
     }
   }
 
+  async function rewrite() {
+    setError('')
+    setRewriting(true)
+    try {
+      setPrompt(await onRewrite(name, prompt))
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось преобразовать описание')
+    } finally {
+      setRewriting(false)
+    }
+  }
+
+  const busy = pending || rewriting
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3 sm:items-center" onMouseDown={onClose}>
       <div
-        className="w-full max-w-lg rounded-2xl bg-[var(--nora-panel)] p-4 shadow-lg"
+        className="flex h-[min(88vh,48rem)] w-full max-w-lg flex-col rounded-2xl bg-[var(--nora-panel)] p-4 shadow-lg"
         role="dialog"
         aria-modal="true"
         aria-labelledby="company-dialog-title"
@@ -203,22 +224,30 @@ function CompanyDialog({
         </label>
         <textarea
           id="company-prompt"
-          className="mt-1 min-h-40 w-full resize-y rounded-xl bg-[var(--nora-inset)] px-3 py-2 text-[16px] leading-5 outline-none lg:text-[13px]"
+          className="mt-1 min-h-0 w-full flex-1 resize-none rounded-xl bg-[var(--nora-inset)] px-3 py-2 text-[16px] leading-5 outline-none lg:text-[13px]"
           maxLength={4000}
-          placeholder="Чем занимается компания и по каким словам искать закупки"
+          placeholder="Расскажите о компании своими словами. Кнопка «Преобразовать» соберёт из этого задание для поиска."
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
         />
         {error ? <p className="mt-2 text-[13px] text-[var(--nora-error)]">{error}</p> : null}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-          <button className="text-[13px] text-[var(--nora-error)]" disabled={pending} type="button" onClick={onDelete}>
+          <button className="text-[13px] text-[var(--nora-error)]" disabled={busy} type="button" onClick={onDelete}>
             Удалить
           </button>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <button
+              className="h-8 rounded-full border border-border px-3 text-[13px] disabled:opacity-60"
+              disabled={busy || prompt.trim().length === 0}
+              type="button"
+              onClick={() => void rewrite()}
+            >
+              {rewriting ? 'Преобразую…' : 'Преобразовать'}
+            </button>
             <button className="h-8 rounded-full px-3 text-[13px]" type="button" onClick={onClose}>Закрыть</button>
             <button
               className="h-8 rounded-full bg-[var(--nora-text)] px-3 text-[13px] text-[var(--nora-panel)] disabled:opacity-60"
-              disabled={pending || name.trim().length === 0}
+              disabled={busy || name.trim().length === 0}
               type="button"
               onClick={() => void save()}
             >

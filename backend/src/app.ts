@@ -11,7 +11,7 @@ import { errorResponse, handleError, validationErrorHook } from './http/errors'
 import { createAuthSecurity, createInternalRateLimit } from './http/security'
 import { createAgentsModule } from './modules/agents'
 import { createAuthModule, type AuthHttpEnv } from './modules/auth'
-import { createCompaniesModule } from './modules/companies'
+import { COMPANY_PROMPT_MODEL, createCompaniesModule } from './modules/companies'
 import { createKnowledgeModule } from './modules/knowledge'
 import { createMeetingsModule } from './modules/meetings'
 import { createMealsModule } from './modules/meals'
@@ -66,14 +66,15 @@ export function createApp({
     sync: env.EIS_OPEN_SYNC,
     dir: env.PROCUREMENT_DIR,
   })
-  const companies = createCompaniesModule({
-    db: prisma,
-    requireAuth: auth.requireAuth,
-  })
   const agents = createAgentsModule({
     db: prisma,
     env,
     requireAuth: auth.requireAuth,
+  })
+  const companies = createCompaniesModule({
+    db: prisma,
+    requireAuth: auth.requireAuth,
+    rewritePrompt: (system, user, signal) => agents.completeText('gemini', system, user, signal, COMPANY_PROMPT_MODEL),
   })
   const meals = createMealsModule({
     backgroundTasks,

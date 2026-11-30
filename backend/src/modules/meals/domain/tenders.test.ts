@@ -128,6 +128,7 @@ test('a company card is recalled by stems, and the model keeps only the notices 
       price: '10 ₽',
       parsed: true,
       snippet: '',
+      url: 'https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=32515573734',
     },
     {
       number: '32515573735',
@@ -150,6 +151,7 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(block).not.toContain('Поставка технического газа')
   expect(block).toContain('<!-- seen:32515573734,32515573735 -->')
   expect(block).toContain('[Открыть карточку](/app/procurements/32515573734)')
+  expect(block.indexOf('[Страница на zakupki.gov.ru](https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=32515573734)')).toBeGreaterThan(block.indexOf('[Открыть карточку](/app/procurements/32515573734)'))
   const followed = shownNoticeNumbers([{ role: 'assistant', text: block }])
   expect(followed).toEqual(['32515573734', '32515573735'])
   const counted = companyTenderReply({ names: 'СПЕЦГАЗ', found: 49, left: 29, reviewed: notices, picks: parsed.picks })

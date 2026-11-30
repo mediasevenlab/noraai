@@ -283,6 +283,7 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
             price: shown.price,
             parsed: row.indexed === 1,
             snippet: noticeSnippet(dir, row, needles),
+            url: shown.url,
           }
         }),
       }
@@ -386,6 +387,7 @@ type ChatNotice = {
   price: string
   parsed: boolean
   snippet: string
+  url: string
 }
 
 function openTextIndex(db: Database) {

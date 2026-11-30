@@ -76,6 +76,7 @@ import { FragmentCard } from './fragment-card'
 import { DialogNoteToggle } from './note-toggle'
 
 import { DialogMarkdown } from './markdown'
+import { downloadTenderReport, tenderReportSource } from './report-download'
 import { bitrixEnabled, setBitrixEnabled, subscribeBitrixOpen } from './bitrix-open'
 import { CompanyTenderMenu } from '@/features/companies'
 import { internetEnabled, setInternetEnabled, subscribeInternetOpen } from './internet-open'
@@ -129,6 +130,8 @@ function DialogText() {
 
 function DialogAssistantText({ text }: { text: string }) {
   const compare = readCompareMessage(text)
+  const report = tenderReportSource(text)
+  const running = useAuiState((state) => state.message.status?.type === 'running')
   if (compare) return <CompareAnswer head={compare} />
   return (
     <div>
@@ -136,6 +139,15 @@ function DialogAssistantText({ text }: { text: string }) {
       <MessagePartPrimitive.InProgress>
         <span className="ml-0.5 inline-block animate-pulse">▍</span>
       </MessagePartPrimitive.InProgress>
+      {report && !running ? (
+        <button
+          className="mt-3 underline underline-offset-2"
+          type="button"
+          onClick={() => void downloadTenderReport(report)}
+        >
+          Скачать отчет
+        </button>
+      ) : null}
     </div>
   )
 }

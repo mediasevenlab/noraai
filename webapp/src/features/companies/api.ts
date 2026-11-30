@@ -1,6 +1,7 @@
 import {
   companyDeletedSchema,
   companyListSchema,
+  companyPromptResultSchema,
   companySchema,
   type Company,
   type CompanyList,
@@ -27,6 +28,13 @@ export function updateCompany(
   return transport.request(`/api/users/me/companies/${id}`, companySchema, {
     method: 'PATCH',
     body: patch,
+  })
+}
+
+export function rewriteCompanyPrompt(transport: AuthenticatedTransport, name: string, text: string) {
+  return transport.request('/api/users/me/companies/prompt', companyPromptResultSchema, {
+    method: 'POST',
+    body: { name, text },
   })
 }
 

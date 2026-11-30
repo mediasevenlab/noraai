@@ -24,7 +24,8 @@ export function createAgentsModule(options: {
       system: string,
       user: string,
       signal?: AbortSignal,
-    ) => completeAgentText(options.env, agent, system, user, signal),
+      model?: string,
+    ) => completeAgentText(options.env, agent, system, user, signal, model),
     name: agentName,
   }
 }

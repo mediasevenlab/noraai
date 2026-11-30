@@ -33,6 +33,19 @@ export const companyUpdateSchema = z
     'Нечего сохранять',
   )
 
+export const companyPromptDraftSchema = z
+  .object({
+    name: z.string().max(80),
+    text: z.string().trim().min(1).max(12000),
+  })
+  .strict()
+
+export const companyPromptResultSchema = z
+  .object({
+    prompt: z.string().min(1).max(4000),
+  })
+  .strict()
+
 export const companyDeletedSchema = z
   .object({
     ok: z.literal(true),
@@ -43,3 +56,5 @@ export type Company = z.infer<typeof companySchema>
 export type CompanyList = z.infer<typeof companyListSchema>
 export type CompanyCreate = z.infer<typeof companyCreateSchema>
 export type CompanyUpdate = z.infer<typeof companyUpdateSchema>
+export type CompanyPromptDraft = z.infer<typeof companyPromptDraftSchema>
+export type CompanyPromptResult = z.infer<typeof companyPromptResultSchema>

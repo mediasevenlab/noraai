@@ -35,9 +35,10 @@ export async function completeAgentText(
   system: string,
   user: string,
   signal?: AbortSignal,
+  model?: string,
 ) {
   if (agent === 'chatgpt') return completeOpenAi(env, system, user, signal)
-  if (agent === 'gemini') return completeGemini(env, system, user, signal)
+  if (agent === 'gemini') return completeGemini(env, system, user, signal, model)
   return completeNora(env, system, user, signal)
 }
 
@@ -99,9 +100,9 @@ async function completeOpenAi(env: AgentTextEnv, system: string, user: string, s
   return text
 }
 
-async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal) {
+async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal, requested?: string) {
   if (!env.GEMINI_API_KEY) throw new Error('Ключ Gemini не задан')
-  const model = env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-3.1-pro-preview'
+  const model = requested?.trim() || env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-3.1-pro-preview'
   const path = `/v1beta/models/${encodeURIComponent(model)}:generateContent`
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },
@@ -116,6 +117,7 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
   const targets = [{ host: env.GEMINI_API_HOST, port: env.GEMINI_API_PORT }]
   if (!isGoogleGeminiHost(env.GEMINI_API_HOST)) targets.push({ host: GOOGLE_GEMINI_HOST, port: 443 })
   let failed = false
+  let unavailable = ''
   for (const target of targets) {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -133,6 +135,8 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
         signal: linkedSignal(signal, 180_000),
       })
       if (!response.ok) {
+        const detail = await response.text()
+        if (detail.includes('no longer available')) unavailable = `Модель ${model} этому ключу недоступна.`
         failed = true
         continue
       }
@@ -150,7 +154,7 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
       failed = true
     }
   }
-  throw new Error(failed ? 'Gemini не ответил' : 'Ключ Gemini не задан')
+  throw new Error(unavailable || (failed ? 'Gemini не ответил' : 'Ключ Gemini не задан'))
 }
 
 function linkedSignal(signal: AbortSignal | undefined, timeoutMs: number) {

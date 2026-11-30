@@ -9,6 +9,7 @@ export type ArchiveTenderNotice = {
   price: string
   parsed: boolean
   snippet: string
+  url?: string
 }
 
 const CHAT_CARDS = 12
@@ -63,12 +64,17 @@ export function archiveTenderBlock(input: {
       notice.customer ? `Заказчик: ${notice.customer}` : '',
       notice.price ? `Цена: ${notice.price}` : '',
       reason,
-      notice.parsed
-        ? `[Открыть карточку](/app/procurements/${notice.number})`
-        : 'Текст ещё разбирается, полная карточка недоступна.',
+      noticeCardLinks(notice),
     ].filter(Boolean).join('\n\n')
   })
   return `По словам нашлось ${input.total}. Ниже ${notices.length} ближайших.\n\n${cards.join('\n\n---\n\n')}`
+}
+
+function noticeCardLinks(notice: { number: string; parsed: boolean; url?: string }) {
+  if (!notice.parsed) return 'Текст ещё разбирается, полная карточка недоступна.'
+  const card = `[Открыть карточку](/app/procurements/${notice.number})`
+  const url = notice.url?.trim()
+  return url ? `${card}\n\n[Страница на zakupki.gov.ru](${url})` : card
 }
 
 export function asksForMore(text: string) {
@@ -388,9 +394,7 @@ export function companyTenderReply(input: {
     notice.customer ? `Заказчик: ${notice.customer}` : '',
     notice.price ? `Цена: ${notice.price}` : '',
     `Почему подходит: ${reason}`,
-    notice.parsed
-      ? `[Открыть карточку](/app/procurements/${notice.number})`
-      : 'Текст ещё разбирается, полная карточка недоступна.',
+    noticeCardLinks(notice),
   ].filter(Boolean).join('\n\n'))
   const body = cards.length > 0 ? `\n\n${cards.join('\n\n---\n\n')}\n\n${closing}` : `\n\n${closing}`
   return `${head}${opening}${body}${seen}`
@@ -651,7 +655,7 @@ export function formatTenderNotices(notices: readonly TenderNotice[], query: str
       notice.customer ? `Заказчик: ${notice.customer}` : '',
       notice.price ? `Начальная цена: ${notice.price}` : '',
       notice.deadline ? `Окончание подачи: ${notice.deadline}` : '',
-      notice.url,
+      notice.url ? `[Страница на zakupki.gov.ru](${notice.url})` : '',
     ]
     return lines.filter(Boolean).join('\n')
   })
