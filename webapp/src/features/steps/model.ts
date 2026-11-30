@@ -501,6 +501,13 @@ export const STEP_ITEMS: ReadonlyArray<StepItem> = [
     description:
       'Агент за один поиск читает не больше 100 извещений. Если их сто или меньше, Gemini разбирает все сразу и отдаёт ответ целиком. Если в архиве тысячи, остальные ему не отправляются.',
   },
+  {
+    category: 'Версия · v0.71',
+    title: 'Gemini Pro разбирает закупки',
+    badge: 'AI',
+    description:
+      'Отобранные извещения компании читает Gemini 3.1 Pro. Быстрая модель остаётся на остальных задачах.',
+  },
 ]
 
 export function stepVersion(item: StepItem): string {

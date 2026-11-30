@@ -9,6 +9,7 @@ export type AgentTextEnv = {
   OPENAI_MODEL: string
   GEMINI_API_KEY?: string
   GEMINI_MODEL: string
+  GEMINI_JUDGE_MODEL?: string
   GEMINI_API_HOST: string
   GEMINI_API_PORT: number
   GEMINI_PROXY_TOKEN?: string
@@ -100,18 +101,19 @@ async function completeOpenAi(env: AgentTextEnv, system: string, user: string, s
 
 async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal) {
   if (!env.GEMINI_API_KEY) throw new Error('Ключ Gemini не задан')
-  const path = `/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`
+  const model = env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-3.1-pro-preview'
+  const path = `/v1beta/models/${encodeURIComponent(model)}:generateContent`
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts: [{ text: user }] }],
     generationConfig: {
-        temperature: 0.1,
-        maxOutputTokens: 8192,
-        responseMimeType: 'application/json',
-        thinkingConfig: { thinkingBudget: 0 },
-      },
-    })
-    const targets = [{ host: env.GEMINI_API_HOST, port: env.GEMINI_API_PORT }]
+      temperature: 0.1,
+      maxOutputTokens: 8192,
+      responseMimeType: 'application/json',
+      thinkingConfig: { thinkingBudget: /flash/i.test(model) ? 0 : 4096 },
+    },
+  })
+  const targets = [{ host: env.GEMINI_API_HOST, port: env.GEMINI_API_PORT }]
   if (!isGoogleGeminiHost(env.GEMINI_API_HOST)) targets.push({ host: GOOGLE_GEMINI_HOST, port: 443 })
   let failed = false
   for (const target of targets) {
@@ -128,17 +130,17 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
         method: 'POST',
         headers,
         body,
-        signal: linkedSignal(signal, 120_000),
+        signal: linkedSignal(signal, 180_000),
       })
       if (!response.ok) {
         failed = true
         continue
       }
       const payload = await response.json() as {
-        candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }>
+        candidates?: Array<{ content?: { parts?: Array<{ text?: unknown; thought?: unknown }> } }>
       }
       const text = (payload.candidates?.[0]?.content?.parts ?? [])
-        .map((part) => (typeof part.text === 'string' ? part.text : ''))
+        .flatMap((part) => (part.thought === true || typeof part.text !== 'string' ? [] : [part.text]))
         .join('')
         .trim()
       if (text) return text
