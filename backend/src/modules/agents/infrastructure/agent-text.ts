@@ -11,6 +11,13 @@ export type AgentTextEnv = {
   GEMINI_MODEL: string
   GEMINI_API_HOST: string
   GEMINI_API_PORT: number
+  GEMINI_PROXY_TOKEN?: string
+}
+
+const GOOGLE_GEMINI_HOST = 'generativelanguage.googleapis.com'
+
+function isGoogleGeminiHost(host: string) {
+  return host === GOOGLE_GEMINI_HOST || host.endsWith('.googleapis.com')
 }
 
 export function agentReady(env: AgentTextEnv) {
@@ -94,30 +101,54 @@ async function completeOpenAi(env: AgentTextEnv, system: string, user: string, s
 async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal) {
   if (!env.GEMINI_API_KEY) throw new Error('Ключ Gemini не задан')
   const path = `/v1beta/models/${encodeURIComponent(env.GEMINI_MODEL)}:generateContent`
-  const url = `https://${env.GEMINI_API_HOST}:${env.GEMINI_API_PORT}${path}`
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: {
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: 'user', parts: [{ text: user }] }],
+    generationConfig: {
+        temperature: 0.1,
+        maxOutputTokens: 8192,
+        responseMimeType: 'application/json',
+        thinkingConfig: { thinkingBudget: 0 },
+      },
+    })
+    const targets = [{ host: env.GEMINI_API_HOST, port: env.GEMINI_API_PORT }]
+  if (!isGoogleGeminiHost(env.GEMINI_API_HOST)) targets.push({ host: GOOGLE_GEMINI_HOST, port: 443 })
+  let failed = false
+  for (const target of targets) {
+    const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       'x-goog-api-key': env.GEMINI_API_KEY,
-    },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: system }] },
-      contents: [{ role: 'user', parts: [{ text: user }] }],
-      generationConfig: { temperature: 0.1, maxOutputTokens: 1200, responseMimeType: 'application/json' },
-    }),
-    signal: linkedSignal(signal, 60_000),
-  })
-  if (!response.ok) throw new Error('Gemini не ответил')
-  const payload = await response.json() as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }>
+    }
+    if (env.GEMINI_PROXY_TOKEN && !isGoogleGeminiHost(target.host)) {
+      headers.Authorization = `Bearer ${env.GEMINI_PROXY_TOKEN}`
+      headers['X-Gemini-Proxy-Token'] = env.GEMINI_PROXY_TOKEN
+    }
+    try {
+      const response = await fetch(`https://${target.host}:${target.port}${path}`, {
+        method: 'POST',
+        headers,
+        body,
+        signal: linkedSignal(signal, 120_000),
+      })
+      if (!response.ok) {
+        failed = true
+        continue
+      }
+      const payload = await response.json() as {
+        candidates?: Array<{ content?: { parts?: Array<{ text?: unknown }> } }>
+      }
+      const text = (payload.candidates?.[0]?.content?.parts ?? [])
+        .map((part) => (typeof part.text === 'string' ? part.text : ''))
+        .join('')
+        .trim()
+      if (text) return text
+      failed = true
+    } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+      failed = true
+    }
   }
-  const text = (payload.candidates?.[0]?.content?.parts ?? [])
-    .map((part) => (typeof part.text === 'string' ? part.text : ''))
-    .join('')
-    .trim()
-  if (!text) throw new Error('Gemini ничего не ответил')
-  return text
+  throw new Error(failed ? 'Gemini не ответил' : 'Ключ Gemini не задан')
 }
 
 function linkedSignal(signal: AbortSignal | undefined, timeoutMs: number) {

@@ -11,6 +11,8 @@ import {
   COMPANY_JUDGE_SYSTEM,
   COMPANY_TALK_SYSTEM,
   companyJudgeUser,
+  COMPANY_MODEL_LIMIT,
+  companyModelAllowance,
   companyRequiredPhrases,
   companyTalkBrief,
   companyTenderReply,
@@ -707,17 +709,32 @@ async function judgeCompanyArchive(
   const names = companies.map((company) => company.name.trim()).filter(Boolean).join(', ')
   const speaker = judge ?? { id: 'nora' as const, name: 'Нора', ready: false, ask: async () => '' }
   if (!speaker.ready) return missingAgentReply(speaker)
+  const seenBefore = turn.skip.length
+  const allowance = companyModelAllowance(seenBefore)
+  const wide = speaker.id === 'gemini'
+  const batch = allowance === 0 ? 1 : Math.min(wide ? COMPANY_MODEL_LIMIT : 20, allowance)
   let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
   try {
     const required = companyRequiredPhrases(companies)
-    page = await searchArchive(turn.terms, turn.skip, required.length > 0 ? 40 : 20, required)
+    const fetchCount = allowance === 0 ? 1 : wide ? batch : required.length > 0 ? Math.min(40, allowance) : batch
+    page = await searchArchive(turn.terms, turn.skip, fetchCount, required)
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
     return 'Архив закупок сейчас не отвечает.'
   }
-  const reviewed = rankCompanyNotices(page.notices, companies).slice(0, 20)
+  if (allowance === 0) {
+    return companyTenderReply({
+      names,
+      found: page.total,
+      left: Math.max(0, page.pending ?? page.total),
+      reviewed: [],
+      picks: [],
+      seenBefore,
+    })
+  }
+  const reviewed = rankCompanyNotices(page.notices, companies).slice(0, batch)
   const left = Math.max(0, (page.pending ?? page.total) - reviewed.length)
-  if (reviewed.length === 0) return companyTenderReply({ names, found: page.total, left: 0, reviewed: [], picks: [] })
+  if (reviewed.length === 0) return companyTenderReply({ names, found: page.total, left: 0, reviewed: [], picks: [], seenBefore })
   try {
     const reply = await speaker.ask(COMPANY_JUDGE_SYSTEM, companyJudgeUser(companies, reviewed), signal)
     const parsed = parseTenderPicks(reply, new Set(reviewed.map((notice) => notice.number)))
@@ -728,6 +745,7 @@ async function judgeCompanyArchive(
       reviewed,
       picks: parsed.picks,
       unreadable: !parsed.ok,
+      seenBefore,
     })
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error

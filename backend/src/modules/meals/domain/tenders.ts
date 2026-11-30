@@ -13,6 +13,8 @@ export type ArchiveTenderNotice = {
 
 const CHAT_CARDS = 12
 const COMPANY_REVIEW = 20
+/** One company search may send this many notices to the model. A larger archive stays unread. */
+export const COMPANY_MODEL_LIMIT = 100
 
 function folded(text: string) {
   return text.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
@@ -255,7 +257,7 @@ export const COMPANY_JUDGE_SYSTEM = [
   'Верни только JSON {"picks":[{"number":"номер извещения","reason":"одна короткая фраза"}]}',
   'Бери извещение, если предмет поставки подходит заданию по смыслу, даже другими словами.',
   'Не бери то, что задание прямо исключает, и то, где нужный товар лишь упомянут среди чужого.',
-  'Не выдумывай номера. Если ничего не подходит, верни {"picks":[]}. Не больше 20.',
+  'Не выдумывай номера. Если ничего не подходит, верни {"picks":[]}. Верни все подходящие, не больше 100.',
 ].join(' ')
 
 export function companyJudgeUser(
@@ -267,7 +269,7 @@ export function companyJudgeUser(
     .filter(Boolean)
     .join('\n\n')
     .slice(0, 4000)
-  const lines = notices.slice(0, COMPANY_REVIEW).map((notice, index) => {
+  const lines = notices.slice(0, COMPANY_MODEL_LIMIT).map((notice, index) => {
     const snippet = notice.snippet.replace(/\s+/g, ' ').trim().slice(0, 240)
     return `${index + 1}. ${notice.number} | ${notice.object.slice(0, 180)} | ${notice.customer.slice(0, 80)} | ${snippet}`
   })
@@ -284,7 +286,7 @@ export function parseTenderPicks(text: string, allowed: ReadonlySet<string>) {
     const number = match[1] ?? ''
     if (!allowed.has(number) || picks.some((item) => item.number === number)) continue
     picks.push({ number, reason: cleanReason(match[2] ?? '') || 'подходит по заданию компании' })
-    if (picks.length === COMPANY_REVIEW) break
+    if (picks.length === COMPANY_MODEL_LIMIT) break
   }
   if (picks.length > 0) return { ok: true as const, picks }
   return { ok: false as const, picks }
@@ -307,7 +309,7 @@ function readJsonPicks(text: string, allowed: ReadonlySet<string>) {
         number,
         reason: cleanReason(String(record.reason ?? record.why ?? '')) || 'подходит по заданию компании',
       })
-      if (picks.length === COMPANY_REVIEW) break
+      if (picks.length === COMPANY_MODEL_LIMIT) break
     }
     return { ok: true as const, picks }
   } catch {
@@ -319,8 +321,13 @@ function cleanReason(value: string) {
   return value.replace(/[«»"“”]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180)
 }
 
+export function companyModelAllowance(alreadySeen: number) {
+  const seen = Number.isFinite(alreadySeen) ? Math.max(0, Math.trunc(alreadySeen)) : 0
+  return Math.max(0, COMPANY_MODEL_LIMIT - seen)
+}
+
 export function seenNoticeTrailer(numbers: readonly string[]) {
-  const unique = [...new Set(numbers.filter((number) => /^\d{8,30}$/.test(number)))].slice(0, 80)
+  const unique = [...new Set(numbers.filter((number) => /^\d{8,30}$/.test(number)))].slice(0, COMPANY_MODEL_LIMIT)
   if (unique.length === 0) return ''
   return `\n\n<!-- seen:${unique.join(',')} -->`
 }
@@ -337,21 +344,26 @@ export function companyTenderReply(input: {
   reviewed: readonly ArchiveTenderNotice[]
   picks: readonly TenderPick[]
   unreadable?: boolean
+  seenBefore?: number
 }) {
   const head = input.names ? `Компании: ${input.names}.\n` : ''
   const found = input.found ?? 0
-  const left = input.left ?? 0
+  const archiveLeft = input.left ?? 0
+  const seenCount = (input.seenBefore ?? 0) + input.reviewed.length
+  const modelLeft = Math.max(0, Math.min(archiveLeft, COMPANY_MODEL_LIMIT - seenCount))
+  const held = Math.max(0, archiveLeft - modelLeft)
   const seen = seenNoticeTrailer(input.reviewed.map((notice) => notice.number))
   const byNumber = new Map(input.reviewed.map((notice) => [notice.number, notice]))
   const chosen = input.picks.flatMap((pick) => {
     const notice = byNumber.get(pick.number)
     return notice ? [{ notice, reason: pick.reason }] : []
-  }).slice(0, COMPANY_REVIEW)
+  }).slice(0, COMPANY_MODEL_LIMIT)
   if (input.reviewed.length === 0) {
-    const line = found === 0
-      ? 'По заданию компании в скачанном архиве подходящих извещений не нашлось.'
-      : `В архиве ${found} извещений по карточке. Все они уже просмотрены, дальше смотреть нечего.`
-    return `${head}${line}`
+    if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.`
+    if (held > 0) {
+      return `${head}В архиве ${found} извещений по карточке. Модель посмотрела ${seenCount} и остановилась: за один поиск ей отдаётся не больше ${COMPANY_MODEL_LIMIT}. Остальные ${held} ей не отправлялись.`
+    }
+    return `${head}В архиве ${found} извещений по карточке. Все они уже просмотрены, дальше смотреть нечего.`
   }
   const fit = input.unreadable
     ? 'Агент не смог разобрать выборку.'
@@ -360,12 +372,16 @@ export function companyTenderReply(input: {
       : `Подходят ${chosen.length}.`
   const opening = [
     found > 0 ? `В архиве ${found} извещений по карточке.` : '',
-    `Просмотрено ${input.reviewed.length}.`,
+    input.seenBefore ? `Просмотрено ${input.reviewed.length}, всего за поиск ${seenCount}.` : `Просмотрено ${input.reviewed.length}.`,
     fit,
   ].filter(Boolean).join(' ')
-  const closing = left > 0
-    ? `Ещё не просмотрено ${left}. Можно написать «следующие».`
-    : 'Это все извещения по карточке, дальше смотреть нечего.'
+  const closing = modelLeft > 0
+    ? held > 0
+      ? `Модели можно отдать ещё ${modelLeft}. Остальные ${held} ей не отправляются, чтобы не тратить токены. Можно написать «следующие».`
+      : `Ещё не просмотрено ${modelLeft}. Можно написать «следующие».`
+    : held > 0
+      ? `Модель смотрит не больше ${COMPANY_MODEL_LIMIT} извещений за поиск. Остальные ${held} ей не отправлялись.`
+      : 'Это все извещения по карточке, дальше смотреть нечего.'
   const cards = chosen.map(({ notice, reason }, index) => [
     `**${index + 1}. ${notice.object}**`,
     `${notice.law} № ${notice.number}`,
@@ -419,7 +435,7 @@ export function shownNoticeNumbers(messages: readonly { role: string; text: stri
       }
     }
   }
-  return [...numbers].slice(0, 80)
+  return [...numbers].slice(0, COMPANY_MODEL_LIMIT)
 }
 
 export function noticeNumbers(text: string) {

@@ -258,14 +258,13 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
         ? `${filter.where} AND (${anchors.map((anchor) => anchor.sql).join(' OR ')})`
         : filter.where
       const totalRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${matched}`).get(params) as { count: number }
-      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 80)
+      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 100)
       for (const [index, item] of safeSkip.entries()) params[`$skip${index}`] = item
       const where = safeSkip.length === 0
         ? matched
         : `${matched} AND number NOT IN (${safeSkip.map((_, index) => `$skip${index}`).join(', ')})`
       const pendingRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${where}`).get(params) as { count: number }
-      const pool = anchors.length > 0 ? 40 : 24
-      params.$take = Math.min(pool, Math.max(1, Math.trunc(take)))
+      params.$take = Math.min(100, Math.max(1, Math.trunc(take)))
       const rows = db.query(`SELECT rowid AS id, number, law, status, object, customer, price, published, updated, deadline, url, indexed, (${filter.hits}) AS matches
         FROM notices WHERE ${where}
         ORDER BY ${anchors.length > 0 ? '' : 'matches DESC, '}published DESC, number DESC

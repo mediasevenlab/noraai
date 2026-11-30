@@ -1317,6 +1317,83 @@ describe('company procurement agent', () => {
     expect(reply).not.toContain('seen:')
   })
 
+  test('gemini reads the whole archive when it fits into the limit', async () => {
+    const notices = Array.from({ length: 70 }, (_, index) => ({
+      number: String(32515573000 + index),
+      law: '44-ФЗ',
+      object: `Поставка инструмента ${index + 1}`,
+      customer: 'Завод',
+      price: '10 ₽',
+      parsed: true,
+      snippet: 'искробезопасный ключ',
+    }))
+    let take = 0
+    let asked = ''
+    const events: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      [{ role: 'user', text: 'Дай подходящие тендеры' }],
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, _skip, requested) => {
+        take = requested ?? 0
+        return { total: 70, pending: 70, notices }
+      },
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      {
+        id: 'gemini',
+        name: 'Gemini',
+        ready: true,
+        ask: async (_system, user) => {
+          asked = user
+          return '{"picks":[{"number":"32515573000","reason":"искробезопасный ключ"}]}'
+        },
+      },
+    )) events.push(event)
+    expect(take).toBe(100)
+    expect(asked).toContain('32515573069')
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(reply).toContain('Просмотрено 70.')
+    expect(reply).toContain('искробезопасный ключ')
+    expect(reply).not.toContain('следующие')
+  })
+
+  test('a company search stops at 100 notices and does not call the model again', async () => {
+    const seen = Array.from({ length: 100 }, (_, index) => String(32515573000 + index)).join(',')
+    let asked = false
+    let take = 0
+    const events: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      [
+        { role: 'user', text: 'Дай подходящие тендеры' },
+        { role: 'assistant', text: `В архиве 5000.\n\n<!-- seen:${seen} -->` },
+        { role: 'user', text: 'следующие' },
+      ],
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, _skip, requested) => {
+        take = requested ?? 0
+        return { total: 5000, pending: 4900, notices: [] }
+      },
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      { id: 'gemini', name: 'Gemini', ready: true, ask: async () => { asked = true; return '{"picks":[]}' } },
+    )) events.push(event)
+    expect(asked).toBe(false)
+    expect(take).toBe(1)
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(reply).toContain('не больше 100')
+    expect(reply).toContain('4900')
+  })
+
   test('an agent without a key explains that it is not connected', async () => {
     const events: Array<{ reply?: string }> = []
     for await (const event of streamNoraChat(
