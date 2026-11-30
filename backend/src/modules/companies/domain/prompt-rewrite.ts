@@ -1,6 +1,6 @@
 import { COMPANY_PROMPT_MAX } from './company'
 
-export const COMPANY_PROMPT_MODEL = 'gemini-2.5-pro'
+export const COMPANY_PROMPT_MODEL = 'gemini-4-carbon'
 
 export const COMPANY_PROMPT_SYSTEM = [
   'Ты превращаешь свободный рассказ о компании в задание для поиска госзакупок.',

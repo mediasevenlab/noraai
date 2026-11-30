@@ -102,7 +102,7 @@ async function completeOpenAi(env: AgentTextEnv, system: string, user: string, s
 
 async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal, requested?: string) {
   if (!env.GEMINI_API_KEY) throw new Error('Ключ Gemini не задан')
-  const model = requested?.trim() || env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-3.1-pro-preview'
+  const model = requested?.trim() || env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-4-carbon'
   const path = `/v1beta/models/${encodeURIComponent(model)}:generateContent`
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },

@@ -23,6 +23,10 @@ export function buildReportPdf(markdown: string, origin: string, fontBytes: Uint
   return writePdf(pages, font, fontBytes)
 }
 
+export function reportPlainText(markdown: string, origin: string) {
+  return reportParagraphs(markdown, origin).map((runs) => runs.map((run) => run.text).join('')).join('\n')
+}
+
 function layout(markdown: string, origin: string, font: FontFace): Page[] {
   const maxWidth = PAGE_WIDTH - MARGIN * 2
   const pages: Page[] = []
@@ -69,15 +73,19 @@ function lineRuns(line: string, origin: string): Run[] {
   const runs: Run[] = []
   const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s)]+)/g
   let cursor = 0
+  let skippedCard = false
   for (const match of plain.matchAll(pattern)) {
     const index = match.index ?? 0
     if (index > cursor) runs.push({ text: plain.slice(cursor, index), href: '' })
-    if (match[1] && match[2]) runs.push({ text: match[1], href: absoluteUrl(match[2], origin) })
-    else if (match[3]) runs.push({ text: match[3], href: match[3] })
+    if (match[1] && match[2]) {
+      if (match[1].trim() === 'Открыть карточку') skippedCard = true
+      else runs.push({ text: match[1], href: absoluteUrl(match[2], origin) })
+    } else if (match[3]) runs.push({ text: match[3], href: match[3] })
     cursor = index + match[0].length
   }
   if (cursor < plain.length) runs.push({ text: plain.slice(cursor), href: '' })
-  return runs.length > 0 ? runs : [{ text: plain, href: '' }]
+  if (runs.some((run) => run.text.trim())) return runs
+  return skippedCard ? [] : [{ text: plain, href: '' }]
 }
 
 function absoluteUrl(href: string, origin: string) {

@@ -72,7 +72,7 @@ const envSchema = z.object({
   SPACES_PUBLIC_CACHE_CONTROL: stringWithDefault('public, max-age=31536000, immutable'),
   GEMINI_API_KEY: optionalStringSchema,
   GEMINI_MODEL: stringWithDefault('gemini-2.5-flash'),
-  GEMINI_JUDGE_MODEL: stringWithDefault('gemini-3.1-pro-preview'),
+  GEMINI_JUDGE_MODEL: stringWithDefault('gemini-4-carbon'),
   GEMINI_MEAL_MODEL: optionalStringSchema,
   GEMINI_API_HOST: stringWithDefault('generativelanguage.googleapis.com'),
   GEMINI_API_PORT: z.coerce.number().int().positive().default(443),
