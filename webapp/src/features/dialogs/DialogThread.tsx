@@ -23,6 +23,7 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
   CopyIcon,
   PencilIcon,
   RefreshCwIcon,
@@ -141,10 +142,11 @@ function DialogAssistantText({ text }: { text: string }) {
       </MessagePartPrimitive.InProgress>
       {report && !running ? (
         <button
-          className="mt-3 font-semibold text-[#22c55e] underline underline-offset-2"
+          className="mt-3 inline-flex items-center gap-1.5 font-semibold text-[#22c55e] underline underline-offset-2"
           type="button"
           onClick={() => void downloadTenderReport(report)}
         >
+          <DownloadIcon className="size-4 shrink-0" />
           Скачать отчет
         </button>
       ) : null}

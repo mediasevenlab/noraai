@@ -246,7 +246,7 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
       }
     },
     chatMatches(phrases: readonly string[], skip: readonly string[], take = 12, required: readonly string[] = []) {
-      const query = normalizeSavedQuery('', [], phrases, true, 32)
+      const query = normalizeSavedQuery('', [], phrases, true, 64)
       const needed = normalizeSavedQuery('', [], required, false, 8)
       if (query.phrases.length === 0 && needed.phrases.length === 0) return { total: 0, pending: 0, notices: [] as ChatNotice[] }
       const mode = textReady ? 'indexed' : 'card'

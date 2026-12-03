@@ -163,7 +163,21 @@ function profileText(companies: readonly CompanySearchProfile[]) {
     .slice(0, 4000)
 }
 
-const SEARCH_LIMIT = 32
+const SEARCH_LIMIT = 64
+
+/** Short marks and spellings that must be searched as written when the card names them. */
+const MARK_CODES = ['becu', 'alcu', 'брб2', 'бра7', 'кгд', 'кгну', 'вб-3', 'безыскров']
+
+/** Ordinary words in a technology description. They do not open the archive. */
+const NOISY_STEMS = [
+  'химическ', 'полимерн', 'раствор', 'раство', 'основан', 'фундамент', 'усилен', 'закреплен',
+  'давлени', 'минеральн', 'цементн', 'простран', 'трещин', 'скальн', 'песчан',
+  'контакт', 'восстанов', 'снижен', 'заполн', 'выравнив', 'просадоч', 'карстов', 'водонасы',
+  'напорн', 'нисходя', 'восходя', 'заполнит', 'однокомпон', 'двухкомпон', 'трехкомпон',
+  'однораство', 'двухраство', 'техноген', 'водопрониц', 'стабилиз', 'просев',   'грунтов', 'уменьшен', 'масси', 'элемен', 'соста', 'колон', 'жидк', 'стек', 'метод',
+]
+
+const EXACT_NOISE = new Set(['заве', 'экра', 'сваи', 'подъ', 'плит', 'осад', 'крен', 'слаб', 'смол', 'пуст'])
 
 /** Words that mean the company's own product, not the ordinary nouns in its catalog. */
 const ANCHOR_HINTS = [
@@ -255,6 +269,16 @@ function hintPresent(text: string, hint: string) {
   return new RegExp(`(?:^|[^\\p{L}\\p{N}])${hint}`, 'u').test(text)
 }
 
+function codePresent(text: string, code: string) {
+  if (code.length >= 4) return text.includes(code)
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}])${code}(?:$|[^\\p{L}\\p{N}])`, 'u').test(text)
+}
+
+function genericStem(stem: string) {
+  if (EXACT_NOISE.has(stem)) return true
+  return NOISY_STEMS.some((prefix) => stem.startsWith(prefix) || prefix.startsWith(stem))
+}
+
 function recallSource(companies: readonly CompanySearchProfile[]) {
   return companies
     .map((company) => {
@@ -310,25 +334,42 @@ export type CompanySearchPlan = {
   broad: string[]
 }
 
-/** How the archive is opened: a property, or a specific product named on the card. */
-export function companySearchPlan(companies: readonly CompanySearchProfile[]): CompanySearchPlan {
-  const text = folded(recallSource(companies))
+function planText(text: string): CompanySearchPlan {
   if (!text) return { properties: [], products: [], broad: [] }
   const properties = ANCHOR_HINTS.filter((hint) => hintPresent(text, hint))
+  if (properties.includes('безискров') && !properties.includes('безыскров')) properties.push('безыскров')
   const hinted = RECALL_HINTS.filter((hint) => hintPresent(text, hint) && !properties.includes(hint) && (properties.length === 0 || !BROAD_STEMS.has(hint)))
+  const codes = MARK_CODES.filter((code) => codePresent(text, code) && !properties.includes(code))
   if (properties.length === 0) {
-    const stems = text
-      .split(/[^\p{L}\p{N}]+/u)
-      .map((word) => wordStem(word))
-      .filter((stem) => stem.length >= 4 && !STOP_WORDS.has(stem) && !RECALL_SKIP.has(stem))
-    const products = [...new Set([...hinted, ...stems])].slice(0, SEARCH_LIMIT)
-    return { properties, products, broad: [] }
+    const stems: string[] = []
+    for (const word of text.split(/[^\p{L}\p{N}]+/u)) {
+      const stem = wordStem(word)
+      if (stem.length < 4 || STOP_WORDS.has(stem) || RECALL_SKIP.has(stem) || genericStem(stem)) continue
+      if (hinted.includes(stem) || stems.includes(stem)) continue
+      stems.push(stem)
+      if (stems.length >= SEARCH_LIMIT) break
+    }
+    return { properties, products: [...new Set([...hinted, ...codes, ...stems])].slice(0, SEARCH_LIMIT), broad: [] }
   }
-  const covered = [...properties, ...hinted]
+  const covered = [...properties, ...hinted, ...codes]
   const extras = EXTRA_TOOLS.filter((tool) => hintPresent(text, tool) && !covered.some((item) => tool.startsWith(item) || item.startsWith(tool)))
-  const products = [...hinted, ...extras].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
+  const products = [...hinted, ...codes, ...extras].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
   const broad = [...BROAD_STEMS].filter((stem) => hintPresent(text, stem)).sort((left, right) => left.localeCompare(right, 'ru'))
   return { properties, products, broad }
+}
+
+/** How the archive is opened. Each company is planned on its own, then the words are joined. */
+export function companySearchPlan(companies: readonly CompanySearchProfile[]): CompanySearchPlan {
+  const properties: string[] = []
+  const products: string[] = []
+  const broad: string[] = []
+  for (const company of companies) {
+    const plan = planText(folded(recallSource([company])))
+    for (const word of plan.properties) if (!properties.includes(word)) properties.push(word)
+    for (const word of plan.products) if (!properties.includes(word) && !products.includes(word)) products.push(word)
+    for (const word of plan.broad) if (!broad.includes(word)) broad.push(word)
+  }
+  return { properties, products: products.slice(0, Math.max(0, SEARCH_LIMIT - properties.length)), broad }
 }
 
 /** Short stems for the archive. A prose card is not searched as its first sentences. */
@@ -355,12 +396,22 @@ export function companyCriteriaText(companies: readonly CompanySearchProfile[]) 
     lines.push('По карточке не собралось ни одного слова, поэтому архив по словам не отфильтрован.')
     return lines.join('\n\n')
   }
-  const participating = [...plan.properties, ...plan.products]
-  if (participating.length > 0) {
-    lines.push(`В поиске по этой компании участвуют все эти слова: ${quotedWords(participating)}. Извещение остаётся, если в полном тексте есть хотя бы одно из них.`)
+  const used = new Set(companyRecallTerms(companies))
+  const groups = companies.flatMap((company) => {
+    const own = companyRecallTerms([company]).filter((term) => used.has(term))
+    const ownBroad = companySearchPlan([company]).broad
+    if (own.length === 0 && ownBroad.length === 0) return []
+    return [{ name: company.name.trim() || 'Компания', terms: own, broad: ownBroad }]
+  })
+  for (const group of groups) {
+    if (group.terms.length === 0) continue
+    const who = groups.length === 1 ? 'по этой компании' : `по компании ${group.name}`
+    lines.push(`В поиске ${who} участвуют все эти слова: ${quotedWords(group.terms)}. Извещение остаётся, если в полном тексте есть хотя бы одно из них.`)
   }
-  if (plan.broad.length > 0) {
-    lines.push(`Слова карточки ${quotedWords(plan.broad)} в этот список не входят: без свойства они есть в тысячах обычных закупок.`)
+  for (const group of groups) {
+    if (group.broad.length === 0) continue
+    const whose = groups.length === 1 ? 'карточки' : `карточки ${group.name}`
+    lines.push(`Слова ${whose} ${quotedWords(group.broad)} в этот список не входят: без свойства они есть в тысячах обычных закупок.`)
   }
   lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа.')
   lines.push('Этап 2. Модель читает карточку извещения.')
@@ -418,6 +469,7 @@ export const COMPANY_JUDGE_SYSTEM = [
   'Верни только JSON {"picks":[{"number":"номер извещения","reason":"одна короткая фраза"}]}',
   'Бери извещение, если предмет поставки подходит заданию по смыслу, даже другими словами.',
   'Не бери то, что задание прямо исключает, и то, где нужный товар лишь упомянут среди чужого.',
+  'Если извещение не подходит, не включай его в picks. Причина объясняет, почему извещение подходит, а не почему его надо отбросить.',
   'Не выдумывай номера. Если ничего не подходит, верни {"picks":[]}. Верни все подходящие, не больше 100.',
 ].join(' ')
 
@@ -482,6 +534,14 @@ function cleanReason(value: string) {
   return value.replace(/[«»"“”]/g, '').replace(/\s+/g, ' ').trim().slice(0, 180)
 }
 
+/** A reason that explains a rejection is not a fit, even if the model returned the number. */
+export function acceptCompanyReason(reason: string) {
+  const value = folded(reason)
+  if (/не подходит|не является предметом|лишь упомянут/.test(value)) return false
+  if (/спецгаз/.test(value) && !/спецгазов|газового оборудован/.test(value)) return true
+  return !/обычн\p{L}* инструмент|не искробезопас|не взрывобезопас/u.test(value)
+}
+
 export function companyModelAllowance(alreadySeen: number) {
   const seen = Number.isFinite(alreadySeen) ? Math.max(0, Math.trunc(alreadySeen)) : 0
   return Math.max(0, COMPANY_MODEL_LIMIT - seen)
@@ -500,8 +560,7 @@ export function reviewOffer(input: {
   companies?: readonly CompanySearchProfile[]
 }) {
   const head = input.names ? `Компании: ${input.names}.\n` : ''
-  const criteria = companyCriteriaSection(input.companies)
-  if (input.found <= 0) return `${head}По заданию компании в скачанном архиве извещений не нашлось.${criteria}`
+  if (input.found <= 0) return `${head}По заданию компании в скачанном архиве извещений не нашлось.`
   const pace = input.agent === 'nora'
     ? 'Нора пройдёт весь список пачками по 20.'
     : input.agent === 'gemini'
@@ -511,7 +570,7 @@ export function reviewOffer(input: {
       : input.found > 20
         ? 'ChatGPT за один раз смотрит не больше 20 извещений. Дальше можно написать «продолжить».'
         : 'ChatGPT разберёт их за один раз.'
-  return `${head}В архиве ${input.found} извещений по карточке. Разобрать их и оставить только подходящие? ${pace}${criteria}\n\n${REVIEW_ASK_MARK}`
+  return `${head}В архиве ${input.found} извещений по карточке. Разобрать их и оставить только подходящие? ${pace}\n\n${REVIEW_ASK_MARK}`
 }
 
 export function rememberedPicks(messages: readonly { role: string; text: string }[]) {
@@ -559,7 +618,7 @@ export function companyTenderReply(input: {
   const byNumber = new Map(input.reviewed.map((notice) => [notice.number, notice]))
   const chosen = input.picks.flatMap((pick) => {
     const notice = byNumber.get(pick.number)
-    return notice ? [{ notice, reason: pick.reason }] : []
+    return notice && acceptCompanyReason(pick.reason) ? [{ notice, reason: pick.reason }] : []
   })
   if (input.foundOnly && input.reviewed.length === 0) {
     if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.${criteria}`

@@ -41,6 +41,8 @@ function groupSchemeImages(text: string) {
 
 /** LaTeX brackets become dollar math, and prices stay prices. */
 export function prepareDialogMarkdown(text: string) {
-  const visible = text.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '')
+  const visible = text
+    .replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '')
+    .replace(/\n*<!--\s*review-ask\s*-->/g, '')
   return groupSchemeImages(keepPlainLineBreaks(escapeCurrencyDollars(normalizeMathDelimiters(visible))))
 }

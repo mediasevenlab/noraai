@@ -1,28 +1,24 @@
 import { useState } from 'react'
 
-import { ChevronDownIcon, ChevronRightIcon } from '@/components/icons'
+import { ChevronDownIcon, ChevronUpIcon } from '@/components/icons'
 
 /** The archive filter, folded until the person opens it. */
 export function SearchCriteriaBlock({ code }: { code: string }) {
   const [open, setOpen] = useState(false)
   const text = code.trim()
   return (
-    <div className="my-3 border-y border-[#1d4ed8]">
+    <div className={open ? 'my-2 border-l-2 border-[#1d4ed8] bg-[#e8f1ff] px-3 py-1 text-[#1d4ed8]' : 'my-2'}>
       <button
         aria-expanded={open}
-        className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] leading-5 font-medium text-[#1d4ed8]"
+        className="inline-flex items-center gap-1 py-1 text-left text-[14px] leading-5 font-medium text-[#1d4ed8]"
         onClick={() => setOpen((value) => !value)}
         type="button"
       >
-        <span className="min-w-0 flex-1">Критерии поиска</span>
-        {open ? (
-          <ChevronDownIcon className="size-4 shrink-0 text-[#1d4ed8]" />
-        ) : (
-          <ChevronRightIcon className="size-4 shrink-0 text-[#1d4ed8]" />
-        )}
+        <span>Критерии поиска</span>
+        {open ? <ChevronUpIcon className="size-4 shrink-0" /> : <ChevronDownIcon className="size-4 shrink-0" />}
       </button>
       {open ? (
-        <div className="flex flex-col gap-2 pb-3 text-[14px] leading-5 text-[var(--nora-text)]">
+        <div className="flex flex-col gap-2 pb-1 text-[14px] leading-5">
           {text.split(/\n{2,}/).map((part) => (
             <p key={part}>{part}</p>
           ))}

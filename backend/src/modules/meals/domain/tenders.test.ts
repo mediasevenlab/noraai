@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { buildNoraChatRequest } from './nora-chat'
-import { archiveTenderBlock, asksForAll, asksForMore, asksToDecline, asksToReview, companyCriteriaText, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, reviewOffer, shownNoticeNumbers, tenderProgress, tenderSearchQuery, tenderTurn } from './tenders'
+import { acceptCompanyReason, archiveTenderBlock, asksForAll, asksForMore, asksToDecline, asksToReview, companyCriteriaText, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, reviewOffer, shownNoticeNumbers, tenderProgress, tenderSearchQuery, tenderTurn } from './tenders'
 
 const CARD = `
 <div class="search-registry-entry-block box-shadow-search-input">
@@ -239,6 +239,29 @@ test('a question about shown cards stays with those cards', () => {
   ]
   expect(offer[1]?.text).toContain('Разобрать их и оставить только подходящие?')
   expect(offer[1]?.text).toContain('review-ask')
+  expect(offer[1]?.text).not.toContain('nora-criteria')
+  expect(acceptCompanyReason('Поставка трубореза для ГНКТ (не искробезопасное исполнение, обычный инструмент).')).toBe(false)
+  expect(acceptCompanyReason('клещи для взрывоопасной зоны')).toBe(true)
+  expect(acceptCompanyReason('стальной ключ марки СПЕЦГАЗ')).toBe(true)
+  const marked = [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент BeCu, БрБ2, КГД и безискровой.' }]
+  const markedTerms = companyRecallTerms(marked)
+  expect(markedTerms).toContain('becu')
+  expect(markedTerms).toContain('брб2')
+  expect(markedTerms).toContain('кгд')
+  expect(markedTerms).toContain('безыскров')
+  const markedCriteria = companyCriteriaText(marked)
+  for (const term of markedTerms) expect(markedCriteria).toContain(`«${term}»`)
+  const ground = companyRecallTerms([{ name: 'Монолитгазстрой', prompt: 'Цементация и струйная цементация. Нагнетание химических и полимерных растворов. Компенсационное инъектирование.' }])
+  expect(ground.some((term) => term.startsWith('цемента'))).toBe(true)
+  expect(ground.some((term) => term.startsWith('струйн'))).toBe(true)
+  expect(ground.some((term) => term.startsWith('компенсац'))).toBe(true)
+  expect(ground.some((term) => term.startsWith('химическ') || term.startsWith('полимерн') || term === 'раствор')).toBe(false)
+  const both = companyRecallTerms([
+    { name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' },
+    { name: 'Монолитгазстрой', prompt: 'Струйная цементация грунтов' },
+  ])
+  expect(both).toContain('искробезопас')
+  expect(both.some((term) => term.startsWith('струйн'))).toBe(true)
   expect(tenderTurn([...offer, { role: 'user', text: 'Почему так много?' }], companies).mode).toBe('talk')
   expect(tenderTurn([...offer, { role: 'user', text: 'да' }], companies).mode).toBe('review')
   expect(tenderTurn([...offer, { role: 'user', text: 'нет' }], companies).mode).toBe('decline')

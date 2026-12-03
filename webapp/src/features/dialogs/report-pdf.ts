@@ -67,7 +67,7 @@ function revealCriteria(markdown: string) {
 }
 
 function reportParagraphs(markdown: string, origin: string): Run[][] {
-  const clean = revealCriteria(markdown).replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\r/g, '')
+  const clean = revealCriteria(markdown).replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\n*<!--\s*review-ask\s*-->/g, '').replace(/\r/g, '')
   return clean.split(/\n{2,}/).flatMap((block) => {
     const text = block.trim()
     if (text === '---') return [[{ text: '', href: '', gap: true }]]

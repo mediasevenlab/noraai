@@ -4,7 +4,7 @@ import { buildReportPdf } from './report-pdf'
 
 export function tenderReportSource(text: string) {
   if (!text.includes('Открыть карточку') && !text.includes('zakupki.gov.ru')) return ''
-  return text.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').trim()
+  return text.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\n*<!--\s*review-ask\s*-->/g, '').trim()
 }
 
 export async function downloadTenderReport(markdown: string) {
