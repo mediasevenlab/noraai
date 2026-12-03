@@ -13,12 +13,13 @@ export function reasoningStatusLabel(
   searched = false,
   portal = false,
   tenders = false,
+  progress = '',
 ) {
   const base = reasoningStatusBase(ms, running)
   const notes = [
     searched ? 'искала в интернете' : '',
     portal ? 'смотрела Битрикс' : '',
-    tenders ? 'смотрела закупки' : '',
+    running && progress ? progress : tenders ? 'смотрела закупки' : '',
   ].filter(Boolean)
   return notes.length > 0 ? `${base} · ${notes.join(' · ')}` : base
 }

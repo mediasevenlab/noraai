@@ -68,6 +68,7 @@ function chatParts(input: {
   searched?: boolean
   portal?: boolean
   tenders?: boolean
+  progress?: string
   files?: ReadonlyArray<{ name: string; mime: string; data: string }>
 }) {
   const content: Array<
@@ -75,7 +76,7 @@ function chatParts(input: {
         type: 'reasoning'
         text: string
         timing: { startedAt: number; completedAt?: number }
-        providerMetadata?: { nora: { searched?: true; portal?: true; tenders?: true } }
+        providerMetadata?: { nora: { searched?: true; portal?: true; tenders?: true; progress?: string } }
       }
     | { type: 'text'; text: string }
     | { type: 'file'; filename: string; mimeType: string; data: string }
@@ -95,6 +96,7 @@ function chatParts(input: {
                 ...(input.searched ? { searched: true as const } : {}),
                 ...(input.portal ? { portal: true as const } : {}),
                 ...(input.tenders ? { tenders: true as const } : {}),
+                ...(input.progress ? { progress: input.progress } : {}),
               },
             },
           }
@@ -127,6 +129,7 @@ function useNoraChatModel(): ChatModelAdapter {
         let searched = false
         let portal = false
         let tenders = false
+        let progress = ''
         const files: Array<{ name: string; mime: string; data: string }> = []
         let reasoningDoneAt: number | undefined
         try {
@@ -145,6 +148,7 @@ function useNoraChatModel(): ChatModelAdapter {
             if (event.searched) searched = true
             if (event.portal) portal = true
             if (event.tenders) tenders = true
+            if (event.progress) progress = event.progress
             if (event.file) files.push(event.file)
             if (event.reasoning && thinkOn) reasoning += event.reasoning
             if (event.reply) {
@@ -152,7 +156,7 @@ function useNoraChatModel(): ChatModelAdapter {
               reply += event.reply
             }
             if (!reasoning && !reply && !searched && !portal && !tenders && files.length === 0) continue
-            yield chatParts({ reasoning, reply, startedAt, reasoningDoneAt, searched, portal, tenders, files })
+            yield chatParts({ reasoning, reply, startedAt, reasoningDoneAt, searched, portal, tenders, progress, files })
           }
         } catch (error) {
           if (abortSignal.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
@@ -171,6 +175,7 @@ function useNoraChatModel(): ChatModelAdapter {
           searched,
           portal,
           tenders,
+          progress,
           files,
         })
       },

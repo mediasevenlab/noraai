@@ -1394,6 +1394,91 @@ describe('company procurement agent', () => {
     expect(reply).toContain('4900')
   })
 
+  test('nora walks every remaining notice in batches of twenty and answers once', async () => {
+    const notices = Array.from({ length: 45 }, (_, index) => ({
+      number: String(32515573000 + index),
+      law: '44-ФЗ',
+      object: `Поставка ${index + 1}`,
+      customer: 'Завод',
+      price: '10 ₽',
+      parsed: true,
+      snippet: 'искробезопасный ключ',
+    }))
+    const asks: string[] = []
+    const events: Array<{ reply?: string; progress?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      [{ role: 'user', text: 'Дай подходящие тендеры' }],
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, skip, requested) => {
+        const hidden = new Set(skip)
+        const left = notices.filter((notice) => !hidden.has(notice.number))
+        return { total: notices.length, pending: left.length, notices: left.slice(0, requested ?? 0) }
+      },
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      {
+        id: 'nora',
+        name: 'Нора',
+        ready: true,
+        ask: async (_system, user) => {
+          asks.push(user)
+          const number = user.match(/\d{11,}/)?.[0] ?? ''
+          return `{"picks":[{"number":"${number}","reason":"ключ"}]}`
+        },
+      },
+    )) events.push(event)
+    expect(asks.length).toBe(3)
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(reply).toContain('Просмотрено 45.')
+    expect(reply).toContain('Подходят 3.')
+    expect(reply).not.toContain('следующие')
+    expect(events.some((event) => event.progress === 'Проанализировала 0, осталось 45')).toBe(true)
+    expect(events.some((event) => event.progress === 'Проанализировала 45, осталось 0')).toBe(true)
+  })
+
+  test('nora lists every reviewed notice when the person asks for all of them', async () => {
+    const events: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      [
+        { role: 'user', text: 'Дай подходящие тендеры' },
+        { role: 'assistant', text: 'Подходят 1.\n\n<!-- seen:32515573000 -->' },
+        { role: 'user', text: 'дай все 2 извещений' },
+      ],
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async () => ({
+        total: 2,
+        pending: 2,
+        notices: [
+          { number: '32515573000', law: '44-ФЗ', object: 'Ключ', customer: 'Завод', price: '10 ₽', parsed: true, snippet: 'искробезопасный' },
+          { number: '32515573001', law: '44-ФЗ', object: 'Газ', customer: 'Центр', price: '20 ₽', parsed: true, snippet: 'пропан' },
+        ],
+      }),
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      {
+        id: 'nora',
+        name: 'Нора',
+        ready: true,
+        ask: async () => '{"picks":[{"number":"32515573000","reason":"ключ"}]}',
+      },
+    )) events.push(event)
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(reply).toContain('Ниже все просмотренные, подходящие выделены.')
+    expect(reply).toContain('> **1. Ключ**')
+    expect(reply).toContain('**2. Газ**')
+    expect(reply).not.toContain('> **2. Газ**')
+  })
+
   test('an agent without a key explains that it is not connected', async () => {
     const events: Array<{ reply?: string }> = []
     for await (const event of streamNoraChat(

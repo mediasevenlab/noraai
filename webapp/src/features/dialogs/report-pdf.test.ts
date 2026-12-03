@@ -52,5 +52,8 @@ test('a full archive report paints the accepted notice and keeps the rest', () =
   expect(plain).toContain('Поставка газа')
   expect(plain).not.toContain('>')
   expect(pdf).toContain('0.08 0.42 0.24 rg')
+  const plainHeadings = new TextDecoder('latin1').decode(buildReportPdf('1. ABC\n\n2. DEF', 'https://aimods.site', font))
+  const headed = new TextDecoder('latin1').decode(buildReportPdf('**1. ABC**\n\n---\n\n**2. DEF**', 'https://aimods.site', font))
+  expect(headed.match(/Tj/g)?.length).toBe((plainHeadings.match(/Tj/g)?.length ?? 0) * 2)
   expect(pdf).toContain('/URI (https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=32514584039)')
 })

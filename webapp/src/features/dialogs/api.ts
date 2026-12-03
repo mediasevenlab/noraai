@@ -49,6 +49,7 @@ export async function* streamNoraModel(
   searched?: boolean
   portal?: boolean
   tenders?: boolean
+  progress?: string
   file?: { name: string; mime: string; data: string }
 }> {
   const response = await transport.raw('/api/users/me/model-chat', {
@@ -86,6 +87,7 @@ export async function* streamNoraModel(
         searched?: boolean
         portal?: boolean
         tenders?: boolean
+        progress?: string
         file?: { name: string; mime: string; data: string }
         error?: string
       }

@@ -200,6 +200,7 @@ test('a question about shown cards stays with those cards', () => {
   expect(asksForMore('покажи новые')).toBe(true)
   expect(asksForMore('Покажи все найденные 83 извещения')).toBe(false)
   expect(asksForAll('Покажи все найденные 83 извещения')).toBe(true)
+  expect(asksForAll('дай все 81 извещений')).toBe(true)
   expect(asksForAll('Дай подходящие тендеры')).toBe(false)
   const all = tenderTurn([
     messages[0]!,

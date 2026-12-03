@@ -7,7 +7,7 @@ type FontFace = {
   width: (glyph: number) => number
 }
 
-type Run = { text: string; href: string; fit?: boolean }
+type Run = { text: string; href: string; fit?: boolean; bold?: boolean; gap?: boolean }
 
 const FIT_COLOR = '0.08 0.42 0.24'
 type Line = { runs: Run[]; y: number }
@@ -37,6 +37,10 @@ function layout(markdown: string, origin: string, font: FontFace): Page[] {
   const paragraphs = reportParagraphs(markdown, origin)
   for (const paragraph of paragraphs) {
     const wrapped = wrapParagraph(paragraph, font, maxWidth)
+    if (paragraph.some((run) => run.gap)) {
+      y -= 16
+      continue
+    }
     for (const runs of wrapped) {
       if (y < MARGIN) {
         pages.push(page)
@@ -61,7 +65,8 @@ function layout(markdown: string, origin: string, font: FontFace): Page[] {
 function reportParagraphs(markdown: string, origin: string): Run[][] {
   const clean = markdown.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\r/g, '')
   return clean.split(/\n{2,}/).flatMap((block) => {
-    const text = block.replace(/^---$/gm, '').trim()
+    const text = block.trim()
+    if (text === '---') return [[{ text: '', href: '', gap: true }]]
     if (!text) return []
     return text.split('\n').flatMap((line) => {
       const runs = lineRuns(line.trim(), origin)
@@ -72,21 +77,23 @@ function reportParagraphs(markdown: string, origin: string): Run[][] {
 
 function lineRuns(line: string, origin: string): Run[] {
   const fit = /^>\s?/.test(line)
-  const plain = (fit ? line.replace(/^>\s?/, '') : line).replace(/\*\*/g, '')
+  const source = fit ? line.replace(/^>\s?/, '') : line
+  const bold = /^\*\*.+\*\*$/.test(source.trim())
+  const plain = source.replace(/\*\*/g, '')
   const runs: Run[] = []
   const pattern = /\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s)]+)/g
   let cursor = 0
   let skippedCard = false
   for (const match of plain.matchAll(pattern)) {
     const index = match.index ?? 0
-    if (index > cursor) runs.push({ text: plain.slice(cursor, index), href: '', fit })
+    if (index > cursor) runs.push({ text: plain.slice(cursor, index), href: '', fit, bold })
     if (match[1] && match[2]) {
       if (match[1].trim() === 'Открыть карточку') skippedCard = true
-      else runs.push({ text: match[1], href: absoluteUrl(match[2], origin), fit })
-    } else if (match[3]) runs.push({ text: match[3], href: match[3], fit })
+      else runs.push({ text: match[1], href: absoluteUrl(match[2], origin), fit, bold })
+    } else if (match[3]) runs.push({ text: match[3], href: match[3], fit, bold })
     cursor = index + match[0].length
   }
-  if (cursor < plain.length) runs.push({ text: plain.slice(cursor), href: '', fit })
+  if (cursor < plain.length) runs.push({ text: plain.slice(cursor), href: '', fit, bold })
   if (runs.some((run) => run.text.trim())) return runs
   return skippedCard || fit ? [] : [{ text: plain, href: '' }]
 }
@@ -98,7 +105,7 @@ function absoluteUrl(href: string, origin: string) {
 }
 
 function wrapParagraph(runs: Run[], font: FontFace, maxWidth: number): Run[][] {
-  const tokens = runs.flatMap((run) => run.text.split(/(\s+)/).filter(Boolean).flatMap((text) => splitWide({ text, href: run.href, fit: run.fit }, font, maxWidth)))
+  const tokens = runs.flatMap((run) => run.text.split(/(\s+)/).filter(Boolean).flatMap((text) => splitWide({ text, href: run.href, fit: run.fit, bold: run.bold }, font, maxWidth)))
   const lines: Run[][] = []
   let current: Run[] = []
   let width = 0
@@ -123,13 +130,13 @@ function splitWide(token: Run, font: FontFace, maxWidth: number): Run[] {
   let buf = ''
   for (const char of token.text) {
     if (buf && measure(buf + char, font) > maxWidth) {
-      parts.push({ text: buf, href: token.href, fit: token.fit })
+      parts.push({ text: buf, href: token.href, fit: token.fit, bold: token.bold })
       buf = char
     } else {
       buf += char
     }
   }
-  if (buf) parts.push({ text: buf, href: token.href, fit: token.fit })
+  if (buf) parts.push({ text: buf, href: token.href, fit: token.fit, bold: token.bold })
   return parts
 }
 
@@ -303,6 +310,10 @@ function pageContent(page: Page, font: FontFace, used: Map<number, GlyphUse>) {
       lines.push(`${run.href ? '0 0 0.75' : run.fit ? FIT_COLOR : '0 0 0'} rg`)
       lines.push(`1 0 0 1 ${x.toFixed(2)} ${line.y.toFixed(2)} Tm`)
       lines.push(`<${hex}> Tj`)
+      if (run.bold) {
+        lines.push(`1 0 0 1 ${(x + 0.35).toFixed(2)} ${line.y.toFixed(2)} Tm`)
+        lines.push(`<${hex}> Tj`)
+      }
       x += measure(run.text, font)
     }
   }

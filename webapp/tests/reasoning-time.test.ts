@@ -21,4 +21,6 @@ test('reasoning time reads like a finished or running task', () => {
   expect(reasoningStatusLabel(5_000, true, true)).toBe('Думает · 5 с · искала в интернете')
   expect(reasoningStatusLabel(4_000, false, false, true)).toBe('Думала 4 с · смотрела Битрикс')
   expect(reasoningStatusLabel(4_000, false, false, false, true)).toBe('Думала 4 с · смотрела закупки')
+  expect(reasoningStatusLabel(8_000, true, false, false, true, 'Проанализировала 20, осталось 61')).toBe('Думает · 8 с · Проанализировала 20, осталось 61')
+  expect(reasoningStatusLabel(40_000, false, false, false, true, 'Проанализировала 81, осталось 0')).toBe('Думала 40 с · смотрела закупки')
 })

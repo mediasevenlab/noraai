@@ -91,7 +91,13 @@ export function asksForAll(text: string) {
   const value = folded(text)
   if (/[?？]|почему|зачем|какой|какая|какие|какое|сколько|расскаж|поясн|сравни|подробн/.test(value)) return false
   if (/подходящ/.test(value) && !/найден/.test(value)) return false
-  return /все\s+найден|весь\s+архив|все\s+извещен|все\s+закупк|все\s+тендер|все\s+карточек|покаж\w*\s+все(?:$|[^\p{L}\p{N}])|вывед\w*\s+все(?:$|[^\p{L}\p{N}])/.test(value)
+  if (/все\s+найден|весь\s+архив|все\s+извещен|все\s+закупк|все\s+тендер|все\s+карточек|полн\w*\s+список|весь\s+список|все\s+что\s+нашл|все(?:\s+\d+)?\s+извещен/.test(value)) return true
+  return /(?:дай|покаж|вывед|хочу|нужн)\w*\s+все(?:$|[^\p{L}\p{N}])/u.test(value)
+}
+
+/** Status line while Nora walks the archive one batch at a time. */
+export function tenderProgress(done: number, left: number) {
+  return `Проанализировала ${Math.max(0, done)}, осталось ${Math.max(0, left)}`
 }
 
 export type CompanySearchProfile = {

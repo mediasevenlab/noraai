@@ -323,7 +323,7 @@ function DialogReasoningPart({
 }: {
   text: string
   timing?: { startedAt: number; completedAt?: number }
-  providerMetadata?: { nora?: { searched?: boolean; portal?: boolean; tenders?: boolean } }
+  providerMetadata?: { nora?: { searched?: boolean; portal?: boolean; tenders?: boolean; progress?: string } }
 }) {
   const body = text.trim()
   const messageRunning = useAuiState((state) => state.message.status?.type === 'running')
@@ -345,6 +345,7 @@ function DialogReasoningPart({
           providerMetadata?.nora?.searched === true,
           providerMetadata?.nora?.portal === true,
           providerMetadata?.nora?.tenders === true,
+          providerMetadata?.nora?.progress ?? '',
         )}
       </p>
       {body ? (
