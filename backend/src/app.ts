@@ -74,7 +74,11 @@ export function createApp({
   const companies = createCompaniesModule({
     db: prisma,
     requireAuth: auth.requireAuth,
-    rewritePrompt: (system, user, signal) => agents.completeText('gemini', system, user, signal, COMPANY_PROMPT_MODEL),
+    rewritePrompt: (system, user, signal) => agents.completeText('gemini', system, user, signal, COMPANY_PROMPT_MODEL, {
+      thinkingBudget: 0,
+      maxOutputTokens: 2048,
+      timeoutMs: 45_000,
+    }),
   })
   const meals = createMealsModule({
     backgroundTasks,

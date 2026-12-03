@@ -6,7 +6,7 @@ import type { AuthHttpEnv } from '../auth'
 import { agentName } from './domain/agent'
 import { createAgentsService } from './application/agents'
 import { createPrismaAgentStore } from './infrastructure/agent-store'
-import { agentReady, completeAgentText } from './infrastructure/agent-text'
+import { agentReady, completeAgentText, type GeminiTextOptions } from './infrastructure/agent-text'
 import { createAgentRoutes } from './transport/routes'
 
 export function createAgentsModule(options: {
@@ -25,7 +25,8 @@ export function createAgentsModule(options: {
       user: string,
       signal?: AbortSignal,
       model?: string,
-    ) => completeAgentText(options.env, agent, system, user, signal, model),
+      gemini?: GeminiTextOptions,
+    ) => completeAgentText(options.env, agent, system, user, signal, model, gemini),
     name: agentName,
   }
 }

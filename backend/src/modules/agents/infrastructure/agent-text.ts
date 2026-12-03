@@ -29,6 +29,23 @@ export function agentReady(env: AgentTextEnv) {
   }
 }
 
+export type GeminiTextOptions = {
+  thinkingBudget?: number
+  maxOutputTokens?: number
+  timeoutMs?: number
+}
+
+/** Judge calls keep a thinking budget. A short rewrite can turn it off. */
+export function geminiGeneration(model: string, options?: GeminiTextOptions) {
+  const thinkingBudget = options?.thinkingBudget ?? (/flash/i.test(model) ? 0 : 4096)
+  return {
+    temperature: 0.1,
+    maxOutputTokens: options?.maxOutputTokens ?? 8192,
+    responseMimeType: 'application/json' as const,
+    thinkingConfig: { thinkingBudget },
+  }
+}
+
 export async function completeAgentText(
   env: AgentTextEnv,
   agent: ChatAgentId,
@@ -36,9 +53,10 @@ export async function completeAgentText(
   user: string,
   signal?: AbortSignal,
   model?: string,
+  gemini?: GeminiTextOptions,
 ) {
   if (agent === 'chatgpt') return completeOpenAi(env, system, user, signal)
-  if (agent === 'gemini') return completeGemini(env, system, user, signal, model)
+  if (agent === 'gemini') return completeGemini(env, system, user, signal, model, gemini)
   return completeNora(env, system, user, signal)
 }
 
@@ -100,19 +118,14 @@ async function completeOpenAi(env: AgentTextEnv, system: string, user: string, s
   return text
 }
 
-async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal, requested?: string) {
+async function completeGemini(env: AgentTextEnv, system: string, user: string, signal?: AbortSignal, requested?: string, options?: GeminiTextOptions) {
   if (!env.GEMINI_API_KEY) throw new Error('Ключ Gemini не задан')
   const model = requested?.trim() || env.GEMINI_JUDGE_MODEL?.trim() || 'gemini-4-carbon'
   const path = `/v1beta/models/${encodeURIComponent(model)}:generateContent`
   const body = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: 'user', parts: [{ text: user }] }],
-    generationConfig: {
-      temperature: 0.1,
-      maxOutputTokens: 8192,
-      responseMimeType: 'application/json',
-      thinkingConfig: { thinkingBudget: /flash/i.test(model) ? 0 : 4096 },
-    },
+    generationConfig: geminiGeneration(model, options),
   })
   const targets = [{ host: env.GEMINI_API_HOST, port: env.GEMINI_API_PORT }]
   if (!isGoogleGeminiHost(env.GEMINI_API_HOST)) targets.push({ host: GOOGLE_GEMINI_HOST, port: 443 })
@@ -132,7 +145,7 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
         method: 'POST',
         headers,
         body,
-        signal: linkedSignal(signal, 180_000),
+        signal: linkedSignal(signal, options?.timeoutMs ?? 180_000),
       })
       if (!response.ok) {
         const detail = await response.text()

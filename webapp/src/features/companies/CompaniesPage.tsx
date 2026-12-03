@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { UserDto } from '@web-app-demo/contracts'
 
+import { Loader2Icon } from '@/components/icons'
 import { SettingsCanvas, SettingsEntry } from '@/components/settings-canvas'
 import { Switch } from '@/components/ui/switch'
 import { useAuth } from '@/features/auth'
@@ -172,6 +173,7 @@ function CompanyDialog({
   const [prompt, setPrompt] = useState(company.prompt)
   const [pending, setPending] = useState(false)
   const [rewriting, setRewriting] = useState(false)
+  const [waited, setWaited] = useState(0)
   const [error, setError] = useState('')
 
   async function save() {
@@ -185,7 +187,14 @@ function CompanyDialog({
     }
   }
 
+  useEffect(() => {
+    if (!rewriting) return
+    const timer = window.setInterval(() => setWaited((value) => value + 1), 1000)
+    return () => window.clearInterval(timer)
+  }, [rewriting])
+
   async function rewrite() {
+    setWaited(0)
     setError('')
     setRewriting(true)
     try {
@@ -205,6 +214,7 @@ function CompanyDialog({
         className="flex h-[min(88vh,48rem)] w-full max-w-lg flex-col rounded-2xl bg-[var(--nora-panel)] p-4 shadow-lg"
         role="dialog"
         aria-modal="true"
+        aria-busy={rewriting}
         aria-labelledby="company-dialog-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
@@ -228,8 +238,12 @@ function CompanyDialog({
           maxLength={4000}
           placeholder="Расскажите о компании своими словами. Кнопка «Преобразовать» соберёт из этого задание для поиска."
           value={prompt}
+          readOnly={rewriting}
           onChange={(event) => setPrompt(event.target.value)}
         />
+        {rewriting ? (
+          <p className="mt-2 text-[13px] text-[var(--nora-text-secondary)]">Собираю задание для поиска · {waited} с</p>
+        ) : null}
         {error ? <p className="mt-2 text-[13px] text-[var(--nora-error)]">{error}</p> : null}
         <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
           <button className="text-[13px] text-[var(--nora-error)]" disabled={busy} type="button" onClick={onDelete}>
@@ -237,11 +251,12 @@ function CompanyDialog({
           </button>
           <div className="flex flex-wrap gap-2">
             <button
-              className="h-8 rounded-full border border-border px-3 text-[13px] disabled:opacity-60"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full border border-border px-3 text-[13px] disabled:opacity-60"
               disabled={busy || prompt.trim().length === 0}
               type="button"
               onClick={() => void rewrite()}
             >
+              {rewriting ? <Loader2Icon className="size-3.5 animate-spin" /> : null}
               {rewriting ? 'Преобразую…' : 'Преобразовать'}
             </button>
             <button className="h-8 rounded-full px-3 text-[13px]" type="button" onClick={onClose}>Закрыть</button>
