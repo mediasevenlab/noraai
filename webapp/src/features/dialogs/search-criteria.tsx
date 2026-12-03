@@ -7,18 +7,18 @@ export function SearchCriteriaBlock({ code }: { code: string }) {
   const [open, setOpen] = useState(false)
   const text = code.trim()
   return (
-    <div className="my-3 border-y border-[var(--nora-border)]">
+    <div className="my-3 border-y border-[#1d4ed8]">
       <button
         aria-expanded={open}
-        className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] leading-5 font-medium text-[var(--nora-text)]"
+        className="flex w-full items-center gap-3 py-2.5 text-left text-[14px] leading-5 font-medium text-[#1d4ed8]"
         onClick={() => setOpen((value) => !value)}
         type="button"
       >
         <span className="min-w-0 flex-1">Критерии поиска</span>
         {open ? (
-          <ChevronDownIcon className="size-4 shrink-0 text-[var(--nora-text-secondary)]" />
+          <ChevronDownIcon className="size-4 shrink-0 text-[#1d4ed8]" />
         ) : (
-          <ChevronRightIcon className="size-4 shrink-0 text-[var(--nora-text-secondary)]" />
+          <ChevronRightIcon className="size-4 shrink-0 text-[#1d4ed8]" />
         )}
       </button>
       {open ? (

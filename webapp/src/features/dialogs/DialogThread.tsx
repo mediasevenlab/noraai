@@ -141,7 +141,7 @@ function DialogAssistantText({ text }: { text: string }) {
       </MessagePartPrimitive.InProgress>
       {report && !running ? (
         <button
-          className="mt-3 underline underline-offset-2"
+          className="mt-3 font-medium text-[#146c43] underline underline-offset-2"
           type="button"
           onClick={() => void downloadTenderReport(report)}
         >

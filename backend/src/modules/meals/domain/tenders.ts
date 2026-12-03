@@ -244,32 +244,22 @@ const BROAD_STEMS = new Set([
   'ворот',
 ])
 
-/** Adjectives and service words from a long card. They are not a product name. */
-const FREE_SKIP = new Set([
-  'изолирова',
-  'техническ',
-  'механическ',
-  'слесарн',
-  'монтажн',
-  'стальн',
-  'комбинирова',
-  'удлиненн',
-  'диагональн',
-  'переходни',
-  'взрывоопасн',
-  'искробезопасн',
-  'новосибирск',
-  'резервуа',
-  'номенклату',
-  'обязательн',
-  'абразивн',
-  'алюминиев',
-  'бериллиев',
-  'отдельн',
-  'разгонщи',
-  'собствен',
-  'коленчат',
-])
+/** Tool names the catalog list does not already contain. */
+const EXTRA_TOOLS = [
+  'труборез',
+  'гвоздодер',
+  'кирк',
+  'вороток',
+  'клупп',
+  'метчик',
+  'плашк',
+  'шабер',
+  'зенков',
+  'разверт',
+  'пассатиж',
+  'стриппер',
+  'трубогиб',
+]
 
 export type CompanySearchPlan = {
   properties: string[]
@@ -292,17 +282,8 @@ export function companySearchPlan(companies: readonly CompanySearchProfile[]): C
     return { properties, products, broad: [] }
   }
   const covered = [...properties, ...hinted]
-  const free: string[] = []
-  for (const word of text.split(/[^\p{L}\p{N}]+/u)) {
-    if (word.length < 7) continue
-    const stem = wordStem(word)
-    if (stem.length < 6 || blockedStem(stem)) continue
-    if (covered.some((item) => stem.startsWith(item) || item.startsWith(stem)) || free.includes(stem)) continue
-    free.push(stem)
-  }
-  free.sort((left, right) => right.length - left.length || left.localeCompare(right, 'ru'))
-  const specific = free.filter((stem, index) => !free.some((other, otherIndex) => otherIndex !== index && other.startsWith(stem) && other.length > stem.length))
-  const products = [...hinted, ...specific].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
+  const extras = EXTRA_TOOLS.filter((tool) => hintPresent(text, tool) && !covered.some((item) => tool.startsWith(item) || item.startsWith(tool)))
+  const products = [...hinted, ...extras].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
   const broad = [...BROAD_STEMS].filter((stem) => hintPresent(text, stem)).sort((left, right) => left.localeCompare(right, 'ru'))
   return { properties, products, broad }
 }
@@ -314,17 +295,6 @@ export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
   if (terms.length > 0) return terms
   const name = tenderSearchQuery(companies.map((company) => company.name).join(' '))
   return name ? [name.slice(0, 40)] : []
-}
-
-function blockedStem(stem: string) {
-  if (STOP_WORDS.has(stem) || RECALL_SKIP.has(stem)) return true
-  for (const item of BROAD_STEMS) {
-    if (stem === item || stem.startsWith(item) || item.startsWith(stem)) return true
-  }
-  for (const item of FREE_SKIP) {
-    if (stem === item || stem.startsWith(item) || item.startsWith(stem)) return true
-  }
-  return false
 }
 
 function quotedWords(words: readonly string[]) {
@@ -342,14 +312,12 @@ export function companyCriteriaText(companies: readonly CompanySearchProfile[]) 
     lines.push('По карточке не собралось ни одного слова, поэтому архив по словам не отфильтрован.')
     return lines.join('\n\n')
   }
-  if (plan.properties.length > 0) {
-    lines.push(`Извещение остаётся, если в полном тексте есть отличительное свойство из карточки: ${quotedWords(plan.properties)}.`)
-  }
-  if (plan.products.length > 0) {
-    lines.push(`Также остаётся извещение, где назван конкретный товар с карточки, даже без этого свойства: ${quotedWords(plan.products)}.`)
+  const participating = [...plan.properties, ...plan.products]
+  if (participating.length > 0) {
+    lines.push(`В поиске по этой компании участвуют все эти слова: ${quotedWords(participating)}. Извещение остаётся, если в полном тексте есть хотя бы одно из них.`)
   }
   if (plan.broad.length > 0) {
-    lines.push(`Эти слова с карточки сами по себе извещение не оставляют: ${quotedWords(plan.broad)}. Таких закупок тысячи, и без свойства или конкретного товара это обычный инструмент.`)
+    lines.push(`Слова карточки ${quotedWords(plan.broad)} в этот список не входят: без свойства они есть в тысячах обычных закупок.`)
   }
   lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа.')
   lines.push('Этап 2. Модель читает карточку извещения.')
