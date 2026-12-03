@@ -267,6 +267,8 @@ const FREE_SKIP = new Set([
   'бериллиев',
   'отдельн',
   'разгонщи',
+  'собствен',
+  'коленчат',
 ])
 
 export type CompanySearchPlan = {
@@ -294,13 +296,13 @@ export function companySearchPlan(companies: readonly CompanySearchProfile[]): C
   for (const word of text.split(/[^\p{L}\p{N}]+/u)) {
     if (word.length < 7) continue
     const stem = wordStem(word)
-    if (stem.length < 6) continue
-    if (BROAD_STEMS.has(stem) || STOP_WORDS.has(stem) || RECALL_SKIP.has(stem) || FREE_SKIP.has(stem)) continue
+    if (stem.length < 6 || blockedStem(stem)) continue
     if (covered.some((item) => stem.startsWith(item) || item.startsWith(stem)) || free.includes(stem)) continue
     free.push(stem)
   }
   free.sort((left, right) => right.length - left.length || left.localeCompare(right, 'ru'))
-  const products = [...hinted, ...free].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
+  const specific = free.filter((stem, index) => !free.some((other, otherIndex) => otherIndex !== index && other.startsWith(stem) && other.length > stem.length))
+  const products = [...hinted, ...specific].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
   const broad = [...BROAD_STEMS].filter((stem) => hintPresent(text, stem)).sort((left, right) => left.localeCompare(right, 'ru'))
   return { properties, products, broad }
 }
@@ -312,6 +314,17 @@ export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
   if (terms.length > 0) return terms
   const name = tenderSearchQuery(companies.map((company) => company.name).join(' '))
   return name ? [name.slice(0, 40)] : []
+}
+
+function blockedStem(stem: string) {
+  if (STOP_WORDS.has(stem) || RECALL_SKIP.has(stem)) return true
+  for (const item of BROAD_STEMS) {
+    if (stem === item || stem.startsWith(item) || item.startsWith(stem)) return true
+  }
+  for (const item of FREE_SKIP) {
+    if (stem === item || stem.startsWith(item) || item.startsWith(stem)) return true
+  }
+  return false
 }
 
 function quotedWords(words: readonly string[]) {
@@ -338,11 +351,11 @@ export function companyCriteriaText(companies: readonly CompanySearchProfile[]) 
   if (plan.broad.length > 0) {
     lines.push(`Эти слова с карточки сами по себе извещение не оставляют: ${quotedWords(plan.broad)}. Таких закупок тысячи, и без свойства или конкретного товара это обычный инструмент.`)
   }
-  lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа. Строки карточки после «не подходит» здесь ещё не участвуют.')
-  lines.push('Этап 2. Модель читает короткий фрагмент, не всё извещение целиком.')
-  lines.push('Ей отдаются название, заказчик, цена и кусок полного текста вокруг найденных слов. Нора идёт пачками по 20, пока не пройдёт список, но не больше 100 за один запрос. На этом этапе она читает карточку целиком, включая «не подходит» и все названные товары.')
+  lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа.')
+  lines.push('Этап 2. Модель читает карточку извещения.')
+  lines.push('По каждому оставшемуся извещению она видит четыре вещи: как называется закупка, кто заказчик, какая цена, и абзац текста, в котором нашлись слова карточки. Остальной документ она не листает. Нора разбирает по 20 карточек, пока не пройдёт список, но не больше 100 за один запрос.')
   lines.push('Этап 3. Подходящие.')
-  lines.push('Модель оставляет извещения, где предмет поставки совпадает с заданием, и коротко пишет, почему. Остальные из просмотренных в этот ответ не попадают, если не просили показать весь список.')
+  lines.push('Модель оставляет извещения, где предмет поставки совпадает с заданием компании, и коротко пишет, почему.')
   return lines.join('\n\n')
 }
 

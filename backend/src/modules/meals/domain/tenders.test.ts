@@ -109,6 +109,7 @@ test('a company card is recalled by stems, and the model keeps only the notices 
     'Компания СПЕЦГАЗ. Искробезопасный и неискрящий инструмент, ключи и клещи.',
     'Отдельно: разгонщики фланцев механические.',
     'Отдельно, этого на сайте нет: труборез ручной.',
+    'Плоскогубцы боковые изолированные и инструментальный ящик.',
     'Не подходит поставка газов и обычный абразивный инструмент.',
   ].join('\n')
   const companies = [{ name: 'СПЕЦГАЗ', prompt }]
@@ -117,6 +118,7 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(turn.terms.some((term) => term.startsWith('искробезопас'))).toBe(true)
   expect(turn.terms).toContain('разгон')
   expect(turn.terms).toContain('трубор')
+  expect(turn.terms.some((term) => term.startsWith('изолирова') || term.startsWith('инструмен'))).toBe(false)
   expect(turn.terms).not.toContain('фланц')
   expect(turn.terms).not.toContain('ключ')
   expect(turn.terms.join(' ')).not.toContain('абразив')
@@ -180,7 +182,8 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(criteria).toContain('«ключ»')
   expect(criteria).toContain('«фланц»')
   expect(criteria).toContain('Этап 2.')
-  expect(criteria).toContain('не всё извещение целиком')
+  expect(criteria).toContain('как называется закупка, кто заказчик, какая цена')
+  expect(criteria).not.toContain('ещё не участвуют')
   expect(criteria.indexOf('Этап 2.')).toBeGreaterThan(criteria.indexOf('«трубор»'))
   expect(criteria).not.toContain('абразив')
   const explained = companyTenderReply({ names: 'СПЕЦГАЗ', found: 81, left: 0, reviewed: notices, picks: parsed.picks, companies })
