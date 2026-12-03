@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
+import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
 
 import { initialPackPlan } from '../domain/pack-sync'
@@ -168,7 +169,7 @@ test('a passed deadline removes the saved card and archive without moving the do
 
 test('chat search counts every word hit and can skip notices already shown', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'nora-chat-notices-'))
-  const store = openNoticeStore(dir)
+  const store = openNoticeStore(dir, () => new Date('2026-11-23T06:00:00Z'))
   store.remember(notice('0156100010726000075', 'аукцион 44-ФЗ', 'Поставка топлива', 'Дорожная служба'))
   store.markSaved('0156100010726000075', 20)
   store.remember(notice('0156100010726000099', 'аукцион 44-ФЗ', 'Закупка топлива', 'Завод'))
@@ -190,7 +191,7 @@ test('chat search counts every word hit and can skip notices already shown', asy
 
 test('company recall keeps the notice that names the product and shows that line', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'nora-chat-anchor-'))
-  const store = openNoticeStore(dir)
+  const store = openNoticeStore(dir, () => new Date('2026-11-23T06:00:00Z'))
   mkdirSync(join(dir, 'zips'), { recursive: true })
   store.remember(notice('100', 'аукцион 44-ФЗ', 'Поставка ключей и молотков', 'Склад'))
   store.markSaved('100', 20)
@@ -203,6 +204,31 @@ test('company recall keeps the notice that names the product and shows that line
   const found = store.chatMatches(['ключ', 'молот', 'искробезопас', 'омеднен'], [], 16, ['искробезопас', 'омеднен'])
   expect(found.notices.map((item) => item.number)).toEqual(['200'])
   expect(found.notices[0]?.snippet).toContain('кувалда искробезопасная')
+  store.close()
+  await rm(dir, { recursive: true, force: true })
+})
+
+test('chat search skips a finished notice that is still waiting to be deleted', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'nora-chat-open-'))
+  const store = openNoticeStore(dir, () => new Date('2026-12-03T06:00:00Z'))
+  const remember = (number: string, object: string, published: string, deadline: string) => {
+    store.remember({ ...notice(number, 'аукцион 44-ФЗ', object, 'Завод'), published, deadline })
+    store.markSaved(number, 10)
+  }
+  remember('100', 'Поставка открытая', '2026-11-20', '2027-01-15')
+  remember('200', 'Поставка просроченная', '2026-11-01', '2026-11-20T09:00:00+03:00')
+  remember('300', 'Поставка старая', '2026-02-24', '')
+  remember('400', 'Поставка недавняя', '2026-11-20', '')
+  remember('500', 'Поставка с русской датой', '2026-11-01', '24.11.2026')
+  for (let step = 0; step < 5; step += 1) expect(store.indexNext()).toBe(true)
+  const raw = new Database(join(dir, 'notices.sqlite'))
+  raw.run(`UPDATE notices SET deadline_ms = -1 WHERE number = '500'`)
+  raw.close()
+  const found = store.chatMatches(['поставка'], [])
+  expect(found.total).toBe(2)
+  expect(found.notices.map((item) => item.number).sort()).toEqual(['100', '400'])
+  const skipped = store.chatMatches(['поставка'], ['9'.repeat(2000), '100'])
+  expect(skipped.notices.map((item) => item.number)).toEqual(['400'])
   store.close()
   await rm(dir, { recursive: true, force: true })
 })

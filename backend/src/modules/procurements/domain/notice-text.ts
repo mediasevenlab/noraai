@@ -15,29 +15,41 @@ export function noticeBody(xml: string) {
   return fold(text)
 }
 
-/** A short window around the search words. The start of a notice is usually a header. */
-export function excerptAround(text: string, needles: readonly string[], radius = 260) {
+/** Two windows around the search words. The start of a notice is usually a header. */
+export function excerptAround(text: string, needles: readonly string[], radius = 480) {
   const foldedText = fold(text)
   const keys = [...new Set(needles.flatMap((needle) => fold(needle).split(/[^\p{L}\p{N}]+/u).filter((part) => part.length >= 4)))]
   if (keys.length === 0) return cleanWindow(text.slice(0, radius))
-  let best = ''
-  let bestScore = -1
+  const hits: { at: number; end: number; score: number; window: string }[] = []
+  const push = (at: number) => {
+    const start = Math.max(0, at - 80)
+    const end = Math.min(text.length, at + radius)
+    const window = cleanWindow(text.slice(start, end))
+    const foldedWindow = fold(window)
+    const score = keys.reduce((sum, item) => sum + (foldedWindow.includes(item) ? item.length : 0), 0)
+    hits.push({ at: start, end, score, window })
+  }
   for (const key of keys) {
     let from = 0
-    for (let hop = 0; hop < 8; hop += 1) {
+    for (let hop = 0; hop < 6; hop += 1) {
       const at = foldedText.indexOf(key, from)
       if (at < 0) break
-      const window = cleanWindow(text.slice(Math.max(0, at - 70), at + radius))
-      const foldedWindow = fold(window)
-      const score = keys.reduce((sum, item) => sum + (foldedWindow.includes(item) ? item.length : 0), 0)
-      if (score > bestScore) {
-        bestScore = score
-        best = window
-      }
+      push(at)
       from = at + key.length
     }
+    const last = foldedText.lastIndexOf(key)
+    if (last >= 0 && last >= from) push(last)
   }
-  return best || cleanWindow(text.slice(0, radius))
+  hits.sort((left, right) => right.score - left.score || left.at - right.at)
+  const chosen: typeof hits = []
+  for (const hit of hits) {
+    if (chosen.length === 2) break
+    if (chosen.some((item) => hit.at < item.end && hit.end > item.at)) continue
+    chosen.push(hit)
+  }
+  if (chosen.length === 0) return cleanWindow(text.slice(0, radius))
+  chosen.sort((left, right) => left.at - right.at)
+  return chosen.map((hit) => hit.window).join(' … ')
 }
 
 function cleanWindow(text: string) {

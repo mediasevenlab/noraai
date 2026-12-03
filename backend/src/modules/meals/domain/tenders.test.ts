@@ -185,6 +185,8 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(criteria).toContain('«фланц»')
   expect(criteria).toContain('Этап 2.')
   expect(criteria).toContain('как называется закупка, кто заказчик, какая цена')
+  expect(criteria).not.toContain('Gemini')
+  expect(criteria).not.toContain('После согласия')
   expect(criteria).not.toContain('ещё не участвуют')
   expect(criteria.indexOf('Этап 2.')).toBeGreaterThan(criteria.indexOf('«трубор»'))
   expect(criteria).not.toContain('абразив')

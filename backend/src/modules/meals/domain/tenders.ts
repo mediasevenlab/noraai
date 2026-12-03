@@ -16,8 +16,8 @@ const CHAT_CARDS = 12
 const COMPANY_REVIEW = 20
 /** One company search may send this many notices to the model. A larger archive stays unread. */
 export const COMPANY_MODEL_LIMIT = 100
-/** How many already reviewed notices one walk can remember and skip. */
-export const ARCHIVE_REMEMBER = 2000
+/** How many found notices one walk reads and can skip afterwards. */
+export const ARCHIVE_REMEMBER = 20_000
 export const REVIEW_ASK_MARK = '<!-- review-ask -->'
 
 function folded(text: string) {
@@ -415,7 +415,7 @@ export function companyCriteriaText(companies: readonly CompanySearchProfile[]) 
   }
   lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа.')
   lines.push('Этап 2. Модель читает карточку извещения.')
-  lines.push('По каждому оставшемуся извещению она видит четыре вещи: как называется закупка, кто заказчик, какая цена, и абзац текста, в котором нашлись слова карточки. Остальной документ она не листает. После согласия Нора разбирает весь список пачками по 20. Gemini за один раз смотрит не больше 100, дальше разбор идёт по слову «продолжить».')
+  lines.push('По каждому извещению она видит, как называется закупка, кто заказчик, какая цена, и фрагменты текста, в которых нашлись слова карточки.')
   lines.push('Этап 3. Подходящие.')
   lines.push('Модель оставляет извещения, где предмет поставки совпадает с заданием компании, и коротко пишет, почему.')
   return lines.join('\n\n')
@@ -483,7 +483,7 @@ export function companyJudgeUser(
     .join('\n\n')
     .slice(0, 4000)
   const lines = notices.slice(0, COMPANY_MODEL_LIMIT).map((notice, index) => {
-    const snippet = notice.snippet.replace(/\s+/g, ' ').trim().slice(0, 240)
+    const snippet = notice.snippet.replace(/\s+/g, ' ').trim().slice(0, 900)
     return `${index + 1}. ${notice.number} | ${notice.object.slice(0, 180)} | ${notice.customer.slice(0, 80)} | ${snippet}`
   })
   return `Задание компании:\n${brief}\n\nИзвещения:\n${lines.join('\n')}`

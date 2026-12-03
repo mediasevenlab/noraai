@@ -1503,6 +1503,48 @@ describe('company procurement agent', () => {
     expect(events.some((event) => event.progress?.includes('примерно'))).toBe(true)
   })
 
+  test('nora reviews every found notice when the archive is larger than two thousand', async () => {
+    const notices = Array.from({ length: 2010 }, (_, index) => ({
+      number: String(32515570000 + index),
+      law: '44-ФЗ',
+      object: `Поставка ${index + 1}`,
+      customer: 'Завод',
+      price: '10 ₽',
+      parsed: true,
+      snippet: 'искробезопасный ключ',
+    }))
+    let asks = 0
+    const events: Array<{ reply?: string; progress?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      agreed(),
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, skip, requested) => {
+        const hidden = new Set(skip)
+        const left = notices.filter((notice) => !hidden.has(notice.number))
+        return { total: notices.length, pending: left.length, notices: left.slice(0, requested ?? 0) }
+      },
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      {
+        id: 'nora',
+        name: 'Нора',
+        ready: true,
+        ask: async () => {
+          asks += 1
+          return '{"picks":[]}'
+        },
+      },
+    )) events.push(event)
+    expect(asks).toBe(101)
+    expect(events.some((event) => event.progress === 'Проанализировала 0 из 2010 · 0%')).toBe(true)
+    expect(events.map((event) => event.reply ?? '').join('')).toContain('Просмотрено 2010.')
+  })
+
   test('nora lists every reviewed notice when the person asks for all of them', async () => {
     const events: Array<{ reply?: string }> = []
     for await (const event of streamNoraChat(

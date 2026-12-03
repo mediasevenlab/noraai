@@ -19,6 +19,13 @@ test('notice text keeps positions and drops the signature', () => {
   expect(body).not.toContain('aaaa')
 })
 
+test('an excerpt keeps a later product line and not only the header', () => {
+  const header = 'искробезопасное исполнение требуется при работах '.repeat(30)
+  const excerpt = excerptAround(`${header}поставка кувалды искробезопасной`, ['искробезопас'])
+  expect(excerpt).toContain('кувалды искробезопасной')
+  expect(excerpt).toContain(' … ')
+})
+
 test('an excerpt stays on the line that names the searched product', () => {
   const header = 'уровень взрывозащиты взрывобезопасное оборудование '.repeat(40)
   const excerpt = excerptAround(`${header} кувалда искробезопасная омедненная 2 кг`, ['взрывобезопас', 'искробезопас', 'омеднен'])

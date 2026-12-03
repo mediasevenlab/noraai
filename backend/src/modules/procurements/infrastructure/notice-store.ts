@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { Database } from 'bun:sqlite'
 
 import { CLOSURE_KINDS, closureCellsDone, closureKindAfterTrim, initialClosurePlan, type ClosurePlan } from '../domain/closure-sync'
-import { deadlineMillis } from '../domain/keep-notice'
+import { chatStillOpen, deadlineMillis } from '../domain/keep-notice'
 import { excerptAround, noticeBody } from '../domain/notice-text'
 import { readPackCard, presentDate } from '../domain/pack-card'
 import { readNoticeDocument } from '../domain/read-notice'
@@ -257,12 +257,15 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
       const matched = anchors.length > 0
         ? `${filter.where} AND (${anchors.map((anchor) => anchor.sql).join(' OR ')})`
         : filter.where
-      const totalRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${matched}`).get(params) as { count: number }
-      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 2000)
+      const open = chatStillOpen(now())
+      Object.assign(params, open.params)
+      const visible = `${matched} AND ${open.sql}`
+      const totalRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${visible}`).get(params) as { count: number }
+      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 20_000)
       for (const [index, item] of safeSkip.entries()) params[`$skip${index}`] = item
       const where = safeSkip.length === 0
-        ? matched
-        : `${matched} AND number NOT IN (${safeSkip.map((_, index) => `$skip${index}`).join(', ')})`
+        ? visible
+        : `${visible} AND number NOT IN (${safeSkip.map((_, index) => `$skip${index}`).join(', ')})`
       const pendingRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${where}`).get(params) as { count: number }
       params.$take = Math.min(100, Math.max(1, Math.trunc(take)))
       const rows = db.query(`SELECT rowid AS id, number, law, status, object, customer, price, published, updated, deadline, url, indexed, (${filter.hits}) AS matches
@@ -409,7 +412,8 @@ function searchFilter(db: Database, textReady: boolean, query: SavedNoticeQuery)
 
 function stampDeadlineBatch(db: Database) {
   const rows = db.query(`SELECT number, deadline FROM notices
-    WHERE status = 'saved' AND deadline_ms = 0 AND deadline != '' LIMIT 200`).all() as { number: string; deadline: string }[]
+    WHERE status = 'saved' AND deadline != '' AND (deadline_ms = 0 OR (deadline_ms < 0 AND substr(deadline, 3, 1) = '.'))
+    LIMIT 200`).all() as { number: string; deadline: string }[]
   if (rows.length === 0) return 0
   const update = db.query(`UPDATE notices SET deadline_ms = $ms WHERE number = $number`)
   db.transaction(() => {
