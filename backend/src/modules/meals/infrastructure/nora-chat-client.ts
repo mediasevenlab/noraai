@@ -700,7 +700,7 @@ async function archiveSearchText(
 }
 
 async function judgeCompanyArchive(
-  turn: { terms: string[]; skip: string[] },
+  turn: { terms: string[]; skip: string[]; mode: string },
   companies: readonly CompanySearchProfile[],
   searchArchive: (phrases: readonly string[], skip: readonly string[], take?: number, required?: readonly string[]) => { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] } | Promise<{ total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }>,
   signal: AbortSignal | undefined,
@@ -711,7 +711,8 @@ async function judgeCompanyArchive(
   if (!speaker.ready) return missingAgentReply(speaker)
   const seenBefore = turn.skip.length
   const allowance = companyModelAllowance(seenBefore)
-  const wide = speaker.id === 'gemini'
+  const listAll = turn.mode === 'all'
+  const wide = listAll || speaker.id === 'gemini'
   const batch = allowance === 0 ? 1 : Math.min(wide ? COMPANY_MODEL_LIMIT : 20, allowance)
   let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
   try {
@@ -746,6 +747,7 @@ async function judgeCompanyArchive(
       picks: parsed.picks,
       unreadable: !parsed.ok,
       seenBefore,
+      showAll: listAll,
     })
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error

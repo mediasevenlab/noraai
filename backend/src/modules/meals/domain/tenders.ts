@@ -70,6 +70,10 @@ export function archiveTenderBlock(input: {
   return `По словам нашлось ${input.total}. Ниже ${notices.length} ближайших.\n\n${cards.join('\n\n---\n\n')}`
 }
 
+function quoteFit(body: string) {
+  return body.split('\n').map((line) => (line.length > 0 ? `> ${line}` : '>')).join('\n')
+}
+
 function noticeCardLinks(notice: { number: string; parsed: boolean; url?: string }) {
   if (!notice.parsed) return 'Текст ещё разбирается, полная карточка недоступна.'
   const card = `[Открыть карточку](/app/procurements/${notice.number})`
@@ -79,7 +83,15 @@ function noticeCardLinks(notice: { number: string; parsed: boolean; url?: string
 
 export function asksForMore(text: string) {
   if (/[?？]|почему|зачем|какой|какая|какие|какое|сколько|расскаж|поясн|сравни|подробн/i.test(text)) return false
-  return /следующ|ещё|еще|другие|дальше|новые/i.test(text)
+  return /следующ|(?:^|[^\p{L}\p{N}])(?:ещё|еще|другие|дальше|новые)(?:$|[^\p{L}\p{N}])/iu.test(text)
+}
+
+/** The person wants every notice from the archive, not only the ones the model accepts. */
+export function asksForAll(text: string) {
+  const value = folded(text)
+  if (/[?？]|почему|зачем|какой|какая|какие|какое|сколько|расскаж|поясн|сравни|подробн/.test(value)) return false
+  if (/подходящ/.test(value) && !/найден/.test(value)) return false
+  return /все\s+найден|весь\s+архив|все\s+извещен|все\s+закупк|все\s+тендер|все\s+карточек|покаж\w*\s+все(?:$|[^\p{L}\p{N}])|вывед\w*\s+все(?:$|[^\p{L}\p{N}])/.test(value)
 }
 
 export type CompanySearchProfile = {
@@ -351,6 +363,7 @@ export function companyTenderReply(input: {
   picks: readonly TenderPick[]
   unreadable?: boolean
   seenBefore?: number
+  showAll?: boolean
 }) {
   const head = input.names ? `Компании: ${input.names}.\n` : ''
   const found = input.found ?? 0
@@ -373,9 +386,13 @@ export function companyTenderReply(input: {
   }
   const fit = input.unreadable
     ? 'Агент не смог разобрать выборку.'
-    : chosen.length === 0
-      ? 'В этой пачке подходящих нет.'
-      : `Подходят ${chosen.length}.`
+    : input.showAll
+      ? chosen.length === 0
+        ? 'Подходящих нет. Ниже все просмотренные.'
+        : `Подходят ${chosen.length}. Ниже все просмотренные, подходящие выделены.`
+      : chosen.length === 0
+        ? 'В этой пачке подходящих нет.'
+        : `Подходят ${chosen.length}.`
   const opening = [
     found > 0 ? `В архиве ${found} извещений по карточке.` : '',
     input.seenBefore ? `Просмотрено ${input.reviewed.length}, всего за поиск ${seenCount}.` : `Просмотрено ${input.reviewed.length}.`,
@@ -388,14 +405,20 @@ export function companyTenderReply(input: {
     : held > 0
       ? `Модель смотрит не больше ${COMPANY_MODEL_LIMIT} извещений за поиск. Остальные ${held} ей не отправлялись.`
       : 'Это все извещения по карточке, дальше смотреть нечего.'
-  const cards = chosen.map(({ notice, reason }, index) => [
-    `**${index + 1}. ${notice.object}**`,
-    `${notice.law} № ${notice.number}`,
-    notice.customer ? `Заказчик: ${notice.customer}` : '',
-    notice.price ? `Цена: ${notice.price}` : '',
-    `Почему подходит: ${reason}`,
-    noticeCardLinks(notice),
-  ].filter(Boolean).join('\n\n'))
+  const reasons = new Map(chosen.map((item) => [item.notice.number, item.reason]))
+  const listed = input.showAll ? input.reviewed : chosen.map((item) => item.notice)
+  const cards = listed.map((notice, index) => {
+    const reason = reasons.get(notice.number) ?? ''
+    const body = [
+      `**${index + 1}. ${notice.object}**`,
+      `${notice.law} № ${notice.number}`,
+      notice.customer ? `Заказчик: ${notice.customer}` : '',
+      notice.price ? `Цена: ${notice.price}` : '',
+      reason ? `Почему подходит: ${reason}` : '',
+      noticeCardLinks(notice),
+    ].filter(Boolean).join('\n\n')
+    return input.showAll && reason ? quoteFit(body) : body
+  })
   const body = cards.length > 0 ? `\n\n${cards.join('\n\n---\n\n')}\n\n${closing}` : `\n\n${closing}`
   return `${head}${opening}${body}${seen}`
 }
@@ -465,6 +488,15 @@ export function tenderTurn(
   const numbers = noticeNumbers(last)
   if (numbers.length > 0) return { terms: numbers, skip: [] as string[], source: last, exact: true, mode: 'exact' as const }
   const profile = profileText(companies)
+  if (asksForAll(last)) {
+    return {
+      terms: profile ? companyRecallTerms(companies) : wordsOf(last),
+      skip: [] as string[],
+      source: profile ? `${profile}\n${last}`.slice(0, 4000) : last,
+      exact: false,
+      mode: 'all' as const,
+    }
+  }
   if (asksForMore(last)) {
     const earlier = [...users].reverse().find((message) => message.text !== last && !asksForMore(message.text))
     const earlierText = earlier?.text ?? ''

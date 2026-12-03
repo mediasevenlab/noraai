@@ -35,3 +35,22 @@ test('a tender report keeps the zakupki link and drops the in-app card link', ()
   expect(pdf).not.toContain('seen:32514584039')
   expect(pdf).toContain('startxref')
 })
+
+test('a full archive report paints the accepted notice and keeps the rest', () => {
+  const source = [
+    '> **1. Поставка инструмента**',
+    '>',
+    '> Почему подходит: ключ',
+    '>',
+    '> [Страница на zakupki.gov.ru](https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=32514584039)',
+    '',
+    '**2. Поставка газа**',
+  ].join('\n')
+  const plain = reportPlainText(source, 'https://aimods.site')
+  const pdf = new TextDecoder('latin1').decode(buildReportPdf(source, 'https://aimods.site', font))
+  expect(plain).toContain('Поставка инструмента')
+  expect(plain).toContain('Поставка газа')
+  expect(plain).not.toContain('>')
+  expect(pdf).toContain('0.08 0.42 0.24 rg')
+  expect(pdf).toContain('/URI (https://zakupki.gov.ru/epz/order/notice/ea20/view/common-info.html?regNumber=32514584039)')
+})

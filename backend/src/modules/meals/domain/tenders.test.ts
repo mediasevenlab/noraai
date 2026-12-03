@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { buildNoraChatRequest } from './nora-chat'
-import { archiveTenderBlock, asksForMore, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, shownNoticeNumbers, tenderSearchQuery, tenderTurn } from './tenders'
+import { archiveTenderBlock, asksForAll, asksForMore, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, shownNoticeNumbers, tenderSearchQuery, tenderTurn } from './tenders'
 
 const CARD = `
 <div class="search-registry-entry-block box-shadow-search-input">
@@ -197,6 +197,26 @@ test('a question about shown cards stays with those cards', () => {
   ], companies)
   expect(more.mode).toBe('more')
   expect(more.skip).toEqual(['32515573734'])
+  expect(asksForMore('покажи новые')).toBe(true)
+  expect(asksForMore('Покажи все найденные 83 извещения')).toBe(false)
+  expect(asksForAll('Покажи все найденные 83 извещения')).toBe(true)
+  expect(asksForAll('Дай подходящие тендеры')).toBe(false)
+  const all = tenderTurn([
+    messages[0]!,
+    messages[1]!,
+    { role: 'user', text: 'Покажи все найденные 83 извещения' },
+  ], companies)
+  expect(all.mode).toBe('all')
+  expect(all.skip).toEqual([])
+  const full = companyTenderReply({ names: 'СПЕЦГАЗ', found: 2, left: 0, reviewed: [
+    { number: '32515573734', law: '223-ФЗ', object: 'Клещи', customer: 'Завод', price: '10 ₽', parsed: true, snippet: '' },
+    { number: '32515573735', law: '44-ФЗ', object: 'Газ', customer: 'Центр', price: '20 ₽', parsed: true, snippet: '' },
+  ], picks: [{ number: '32515573734', reason: 'клещи' }], showAll: true })
+  expect(full).toContain('Ниже все просмотренные, подходящие выделены.')
+  expect(full).toContain('> **1. Клещи**')
+  expect(full).toContain('Почему подходит: клещи')
+  expect(full).toContain('**2. Газ**')
+  expect(full).not.toContain('> **2. Газ**')
 })
 
 test('a notice number starts a new lookup and does not keep the previous topic', () => {

@@ -434,7 +434,6 @@ export function DialogMarkdown() {
         '[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5',
         '[&_li]:my-0.5',
         '[&_a]:underline [&_a]:underline-offset-2',
-        '[&_blockquote]:my-2 [&_blockquote]:border-l-2 [&_blockquote]:border-[var(--nora-border)] [&_blockquote]:pl-3 [&_blockquote]:text-[var(--nora-text-secondary)]',
         '[&_hr]:my-3 [&_hr]:border-[var(--nora-border)]',
         '[&_:not(pre)>code]:rounded-md [&_:not(pre)>code]:bg-[var(--nora-input-bg)] [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5',
         '[&_.katex-display]:my-3 [&_.katex-display]:overflow-x-auto [&_.katex-display]:overflow-y-hidden',
@@ -443,6 +442,20 @@ export function DialogMarkdown() {
         a: ({ node: _node, ...props }: MarkdownTag<'a'>) => (
           <a {...props} rel="noreferrer" target="_blank" />
         ),
+        blockquote: ({ children }: { children?: ReactNode }) => {
+          const fit = nodeText(children).includes('Почему подходит')
+          return (
+            <blockquote
+              className={
+                fit
+                  ? 'my-2 border-l-2 border-[#146c43] bg-[#e7f6ee] px-3 py-1 text-[#146c43]'
+                  : 'my-2 border-l-2 border-[var(--nora-border)] pl-3 text-[var(--nora-text-secondary)]'
+              }
+            >
+              {children}
+            </blockquote>
+          )
+        },
         p: ({ children }: { children?: ReactNode }) => <SchemeBlock>{children}</SchemeBlock>,
         img: ({ node: _node, src, alt }: MarkdownTag<'img'>) => {
           const source = typeof src === 'string' ? src : ''
