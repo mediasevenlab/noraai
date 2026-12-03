@@ -476,6 +476,7 @@ export const COMPANY_JUDGE_SYSTEM = [
 export function companyJudgeUser(
   companies: readonly CompanySearchProfile[],
   notices: readonly ArchiveTenderNotice[],
+  snippetLimit = 420,
 ) {
   const brief = companies
     .map((company) => [company.name.trim(), company.prompt.trim()].filter(Boolean).join('\n'))
@@ -483,8 +484,8 @@ export function companyJudgeUser(
     .join('\n\n')
     .slice(0, 4000)
   const lines = notices.slice(0, COMPANY_MODEL_LIMIT).map((notice, index) => {
-    const snippet = notice.snippet.replace(/\s+/g, ' ').trim().slice(0, 900)
-    return `${index + 1}. ${notice.number} | ${notice.object.slice(0, 180)} | ${notice.customer.slice(0, 80)} | ${snippet}`
+    const snippet = notice.snippet.replace(/\s+/g, ' ').trim().slice(0, snippetLimit)
+    return `${index + 1}. ${notice.number} | ${notice.object.slice(0, 140)} | ${notice.customer.slice(0, 80)} | ${snippet}`
   })
   return `Задание компании:\n${brief}\n\nИзвещения:\n${lines.join('\n')}`
 }
@@ -495,13 +496,21 @@ export function parseTenderPicks(text: string, allowed: ReadonlySet<string>) {
   const fromJson = readJsonPicks(text, allowed)
   if (fromJson) return fromJson
   const picks: TenderPick[] = []
-  for (const match of text.matchAll(/(\d{8,30})\s*[—–\-:]\s*([^\n]{3,200})/g)) {
-    const number = match[1] ?? ''
-    if (!allowed.has(number) || picks.some((item) => item.number === number)) continue
-    picks.push({ number, reason: cleanReason(match[2] ?? '') || 'подходит по заданию компании' })
+  const add = (number: string, reason: string) => {
+    if (!allowed.has(number) || picks.some((item) => item.number === number)) return
+    picks.push({ number, reason: cleanReason(reason) || 'подходит по заданию компании' })
+  }
+  for (const match of text.matchAll(/"number"\s*:\s*"(\d{8,30})"\s*,\s*"reason"\s*:\s*"([^"\n]{3,200})"/g)) {
+    add(match[1] ?? '', match[2] ?? '')
     if (picks.length === COMPANY_MODEL_LIMIT) break
   }
   if (picks.length > 0) return { ok: true as const, picks }
+  for (const match of text.matchAll(/(\d{8,30})\s*[—–\-:]\s*([^\n]{3,200})/g)) {
+    add(match[1] ?? '', match[2] ?? '')
+    if (picks.length === COMPANY_MODEL_LIMIT) break
+  }
+  if (picks.length > 0) return { ok: true as const, picks }
+  if (/подходящих нет|ничего не подход|не нашлось подходящих/i.test(text)) return { ok: true as const, picks }
   return { ok: false as const, picks }
 }
 

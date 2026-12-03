@@ -1503,6 +1503,51 @@ describe('company procurement agent', () => {
     expect(events.some((event) => event.progress?.includes('примерно'))).toBe(true)
   })
 
+  test('a prose batch is asked again and does not stop the rest of the archive', async () => {
+    const notices = Array.from({ length: 40 }, (_, index) => ({
+      number: String(32515574000 + index),
+      law: '44-ФЗ',
+      object: `Поставка ${index + 1}`,
+      customer: 'Завод',
+      price: '10 ₽',
+      parsed: true,
+      snippet: 'искробезопасный ключ',
+    }))
+    let asks = 0
+    const events: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      agreed(),
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, skip, requested) => {
+        const hidden = new Set(skip)
+        const left = notices.filter((notice) => !hidden.has(notice.number))
+        return { total: notices.length, pending: left.length, notices: left.slice(0, requested ?? 0) }
+      },
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      {
+        id: 'nora',
+        name: 'Нора',
+        ready: true,
+        ask: async (_system, user) => {
+          asks += 1
+          return user.includes('{"picks":[]}') ? '{"picks":[]}' : 'Сейчас подумаю над списком'
+        },
+      },
+    )) events.push(event)
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(asks).toBe(4)
+    expect(reply).toContain('Просмотрено 40.')
+    expect(reply).toContain('В этой пачке подходящих нет.')
+    expect(reply).not.toContain('не смог разобрать')
+    expect(reply).not.toContain('продолжить')
+  })
+
   test('nora reviews every found notice when the archive is larger than two thousand', async () => {
     const notices = Array.from({ length: 2010 }, (_, index) => ({
       number: String(32515570000 + index),

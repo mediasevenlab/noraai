@@ -40,7 +40,7 @@ export function excerptAround(text: string, needles: readonly string[], radius =
     const last = foldedText.lastIndexOf(key)
     if (last >= 0 && last >= from) push(last)
   }
-  hits.sort((left, right) => right.score - left.score || left.at - right.at)
+  hits.sort((left, right) => right.score - left.score || right.at - left.at)
   const chosen: typeof hits = []
   for (const hit of hits) {
     if (chosen.length === 2) break
@@ -48,7 +48,6 @@ export function excerptAround(text: string, needles: readonly string[], radius =
     chosen.push(hit)
   }
   if (chosen.length === 0) return cleanWindow(text.slice(0, radius))
-  chosen.sort((left, right) => left.at - right.at)
   return chosen.map((hit) => hit.window).join(' … ')
 }
 

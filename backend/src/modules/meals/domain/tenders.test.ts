@@ -151,6 +151,13 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   )
   expect(parsed.ok).toBe(true)
   expect(parsed.picks).toEqual([{ number: '32515573734', reason: 'клещи для взрывоопасной зоны' }])
+  const cutOff = parseTenderPicks(
+    '{"picks":[{"number":"32515573734","reason":"клещи для зоны"},{"number":"32515573735","reason":"кувал',
+    new Set(['32515573734', '32515573735']),
+  )
+  expect(cutOff.ok).toBe(true)
+  expect(cutOff.picks).toEqual([{ number: '32515573734', reason: 'клещи для зоны' }])
+  expect(parseTenderPicks('Подходящих нет.', new Set(['32515573734'])).ok).toBe(true)
   const block = companyTenderReply({ names: 'СПЕЦГАЗ', reviewed: notices, picks: parsed.picks })
   expect(block).toContain('Почему подходит: клещи для взрывоопасной зоны')
   expect(block).not.toContain('Поставка технического газа')

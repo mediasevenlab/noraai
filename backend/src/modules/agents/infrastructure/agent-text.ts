@@ -77,7 +77,7 @@ async function completeNora(env: AgentTextEnv, system: string, user: string, sig
       ],
       stream: false,
       think: false,
-      options: { num_ctx: 8192, num_predict: 1200, temperature: 0.1 },
+      options: { num_ctx: noraContextSize(system, user), num_predict: 1200, temperature: 0.1 },
     }),
     signal: linkedSignal(signal, 180_000),
   })
@@ -168,6 +168,14 @@ async function completeGemini(env: AgentTextEnv, system: string, user: string, s
     }
   }
   throw new Error(unavailable || (failed ? 'Gemini не ответил' : 'Ключ Gemini не задан'))
+}
+
+/** A company review of twenty notices does not fit the short context, so the model answers in prose. */
+export function noraContextSize(system: string, user: string) {
+  const chars = system.length + user.length
+  if (chars > 12_000) return 32_768
+  if (chars > 6_000) return 16_384
+  return 8192
 }
 
 function linkedSignal(signal: AbortSignal | undefined, timeoutMs: number) {

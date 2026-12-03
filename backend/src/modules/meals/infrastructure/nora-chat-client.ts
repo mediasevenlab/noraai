@@ -842,7 +842,7 @@ async function* walkNoraArchive(
   let total = 0
   let left = 0
   let goal = 0
-  let unreadable = false
+  let parsedBatch = false
   const started = Date.now()
   while (reviewed.length < allowance) {
     let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
@@ -864,10 +864,16 @@ async function* walkNoraArchive(
     const elapsed = () => reviewed.length > 0 ? Math.max(1, Date.now() - started) : 0
     yield { progress: tenderProgress(reviewed.length, goal, elapsed()) }
     try {
-      const reply = await speaker.ask(COMPANY_JUDGE_SYSTEM, companyJudgeUser(companies, slice), signal)
-      const parsed = parseTenderPicks(reply, new Set(slice.map((notice) => notice.number)))
-      if (parsed.ok) picks.push(...parsed.picks)
-      else unreadable = picks.length === 0
+      const allowed = new Set(slice.map((notice) => notice.number))
+      let parsed = parseTenderPicks(await speaker.ask(COMPANY_JUDGE_SYSTEM, companyJudgeUser(companies, slice), signal), allowed)
+      if (!parsed.ok) {
+        const shorter = `${companyJudgeUser(companies, slice, 180)}\n\nЕсли ничего не подходит, верни {"picks":[]}.`
+        parsed = parseTenderPicks(await speaker.ask(COMPANY_JUDGE_SYSTEM, shorter, signal), allowed)
+      }
+      if (parsed.ok) {
+        parsedBatch = true
+        picks.push(...parsed.picks)
+      }
     } catch (error) {
       if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
       yield { reply: `${names ? `Компании: ${names}.\n` : ''}${speaker.name} сейчас не отвечает. Попробуйте ещё раз.` }
@@ -877,7 +883,7 @@ async function* walkNoraArchive(
     skip.push(...slice.map((notice) => notice.number))
     left = Math.max(0, (page.pending ?? 0) - slice.length)
     yield { progress: tenderProgress(reviewed.length, goal, elapsed()) }
-    if (slice.length < room || left === 0 || unreadable) break
+    if (slice.length < room || left === 0) break
   }
   yield {
     reply: companyTenderReply({
@@ -886,7 +892,7 @@ async function* walkNoraArchive(
       left,
       reviewed,
       picks,
-      unreadable,
+      unreadable: !parsedBatch,
       seenBefore,
       stepped: left > 0,
       companies,
