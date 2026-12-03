@@ -16,6 +16,9 @@ const CHAT_CARDS = 12
 const COMPANY_REVIEW = 20
 /** One company search may send this many notices to the model. A larger archive stays unread. */
 export const COMPANY_MODEL_LIMIT = 100
+/** How many already reviewed notices one walk can remember and skip. */
+export const ARCHIVE_REMEMBER = 2000
+export const REVIEW_ASK_MARK = '<!-- review-ask -->'
 
 function folded(text: string) {
   return text.toLocaleLowerCase('ru-RU').replace(/ё/g, 'е')
@@ -83,7 +86,30 @@ function noticeCardLinks(notice: { number: string; parsed: boolean; url?: string
 
 export function asksForMore(text: string) {
   if (/[?？]|почему|зачем|какой|какая|какие|какое|сколько|расскаж|поясн|сравни|подробн/i.test(text)) return false
-  return /следующ|(?:^|[^\p{L}\p{N}])(?:ещё|еще|другие|дальше|новые)(?:$|[^\p{L}\p{N}])/iu.test(text)
+  return /следующ|продолж|(?:^|[^\p{L}\p{N}])(?:ещё|еще|другие|дальше|новые)(?:$|[^\p{L}\p{N}])/iu.test(text)
+}
+
+/** A short yes after the archive count. «Дай подходящие» is the question, not the answer. */
+export function asksToReview(text: string) {
+  const value = folded(text).trim()
+  if (/[?？]/.test(value)) return false
+  if (/(?:^|[^\p{L}\p{N}])(?:нет|не надо|не нужно|отмена|не разбирай)(?:$|[^\p{L}\p{N}])/u.test(value)) return false
+  return /^(?:да|давай(?:те)?|ок|окей|хорошо|конечно|угу|ага|начинай|начни|разбирай|разбери|выполни|поехали|запускай|запусти|подтверждаю|можно|надо|нужно)(?:$|[^\p{L}\p{N}])/u.test(value)
+}
+
+export function asksToDecline(text: string) {
+  const value = folded(text).trim()
+  if (/[?？]/.test(value)) return false
+  return /^(?:нет|не надо|не нужно|отмена|не разбирай)(?:$|[^\p{L}\p{N}])/u.test(value)
+}
+
+export function reviewPending(messages: readonly { role: string; text: string }[]) {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (!message || message.role !== 'assistant') continue
+    return /<!--\s*review-ask\s*-->/.test(message.text)
+  }
+  return false
 }
 
 /** The person wants every notice from the archive, not only the ones the model accepts. */
@@ -95,9 +121,26 @@ export function asksForAll(text: string) {
   return /(?:дай|покаж|вывед|хочу|нужн)\w*\s+все(?:$|[^\p{L}\p{N}])/u.test(value)
 }
 
-/** Status line while Nora walks the archive one batch at a time. */
-export function tenderProgress(done: number, left: number) {
-  return `Проанализировала ${Math.max(0, done)}, осталось ${Math.max(0, left)}`
+/** Status line while the archive is reviewed one batch at a time. */
+export function tenderProgress(done: number, total: number, elapsedMs = 0) {
+  const safeDone = Math.max(0, Math.trunc(done))
+  const safeTotal = Math.max(safeDone, Math.trunc(total))
+  const percent = safeTotal === 0 ? 0 : Math.min(100, Math.round((safeDone / safeTotal) * 100))
+  const left = Math.max(0, safeTotal - safeDone)
+  const eta = safeDone > 0 && left > 0 && elapsedMs > 0
+    ? `, примерно ${formatRemain((elapsedMs / safeDone) * left)}`
+    : ''
+  return `Проанализировала ${safeDone} из ${safeTotal} · ${percent}%${eta}`
+}
+
+function formatRemain(ms: number) {
+  const seconds = Math.max(1, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds} с`
+  const minutes = Math.max(1, Math.round(seconds / 60))
+  if (minutes < 60) return `${minutes} мин`
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest === 0 ? `${hours} ч` : `${hours} ч ${rest} мин`
 }
 
 export type CompanySearchProfile = {
@@ -321,7 +364,7 @@ export function companyCriteriaText(companies: readonly CompanySearchProfile[]) 
   }
   lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа.')
   lines.push('Этап 2. Модель читает карточку извещения.')
-  lines.push('По каждому оставшемуся извещению она видит четыре вещи: как называется закупка, кто заказчик, какая цена, и абзац текста, в котором нашлись слова карточки. Остальной документ она не листает. Нора разбирает по 20 карточек, пока не пройдёт список, но не больше 100 за один запрос.')
+  lines.push('По каждому оставшемуся извещению она видит четыре вещи: как называется закупка, кто заказчик, какая цена, и абзац текста, в котором нашлись слова карточки. Остальной документ она не листает. После согласия Нора разбирает весь список пачками по 20. Gemini за один раз смотрит не больше 100, дальше разбор идёт по слову «продолжить».')
   lines.push('Этап 3. Подходящие.')
   lines.push('Модель оставляет извещения, где предмет поставки совпадает с заданием компании, и коротко пишет, почему.')
   return lines.join('\n\n')
@@ -445,9 +488,46 @@ export function companyModelAllowance(alreadySeen: number) {
 }
 
 export function seenNoticeTrailer(numbers: readonly string[]) {
-  const unique = [...new Set(numbers.filter((number) => /^\d{8,30}$/.test(number)))].slice(0, COMPANY_MODEL_LIMIT)
+  const unique = [...new Set(numbers.filter((number) => /^\d{8,30}$/.test(number)))].slice(0, ARCHIVE_REMEMBER)
   if (unique.length === 0) return ''
   return `\n\n<!-- seen:${unique.join(',')} -->`
+}
+
+export function reviewOffer(input: {
+  names: string
+  found: number
+  agent: 'nora' | 'gemini' | 'chatgpt'
+  companies?: readonly CompanySearchProfile[]
+}) {
+  const head = input.names ? `Компании: ${input.names}.\n` : ''
+  const criteria = companyCriteriaSection(input.companies)
+  if (input.found <= 0) return `${head}По заданию компании в скачанном архиве извещений не нашлось.${criteria}`
+  const pace = input.agent === 'nora'
+    ? 'Нора пройдёт весь список пачками по 20.'
+    : input.agent === 'gemini'
+      ? input.found > COMPANY_MODEL_LIMIT
+        ? `Gemini за один раз смотрит не больше ${COMPANY_MODEL_LIMIT} извещений, чтобы при сбое не потратить токены на весь список. Дальше можно написать «продолжить».`
+        : 'Gemini разберёт их за один раз.'
+      : input.found > 20
+        ? 'ChatGPT за один раз смотрит не больше 20 извещений. Дальше можно написать «продолжить».'
+        : 'ChatGPT разберёт их за один раз.'
+  return `${head}В архиве ${input.found} извещений по карточке. Разобрать их и оставить только подходящие? ${pace}${criteria}\n\n${REVIEW_ASK_MARK}`
+}
+
+export function rememberedPicks(messages: readonly { role: string; text: string }[]) {
+  const picks: TenderPick[] = []
+  const seen = new Set<string>()
+  for (const message of messages) {
+    if (message.role !== 'assistant') continue
+    for (const block of message.text.split(/\n---\n/)) {
+      const number = block.match(/(?:№\s*|\/app\/procurements\/)(\d{8,30})/)?.[1]
+      const reason = block.match(/Почему подходит:\s*([^\n]+)/)?.[1]?.trim()
+      if (!number || !reason || seen.has(number)) continue
+      seen.add(number)
+      picks.push({ number, reason: cleanReason(reason) })
+    }
+  }
+  return picks
 }
 
 export function missingAgentReply(agent: { id: string; name: string }) {
@@ -464,6 +544,8 @@ export function companyTenderReply(input: {
   unreadable?: boolean
   seenBefore?: number
   showAll?: boolean
+  foundOnly?: boolean
+  stepped?: boolean
   companies?: readonly CompanySearchProfile[]
 }) {
   const head = input.names ? `Компании: ${input.names}.\n` : ''
@@ -478,7 +560,11 @@ export function companyTenderReply(input: {
   const chosen = input.picks.flatMap((pick) => {
     const notice = byNumber.get(pick.number)
     return notice ? [{ notice, reason: pick.reason }] : []
-  }).slice(0, COMPANY_MODEL_LIMIT)
+  })
+  if (input.foundOnly && input.reviewed.length === 0) {
+    if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.${criteria}`
+    return `${head}В архиве ${found} извещений по карточке, но вывести их сейчас не получилось.${criteria}`
+  }
   if (input.reviewed.length === 0) {
     if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.${criteria}`
     if (held > 0) {
@@ -488,27 +574,39 @@ export function companyTenderReply(input: {
   }
   const fit = input.unreadable
     ? 'Агент не смог разобрать выборку.'
-    : input.showAll
+    : input.foundOnly
       ? chosen.length === 0
-        ? 'Подходящих нет. Ниже все просмотренные.'
-        : `Подходят ${chosen.length}. Ниже все просмотренные, подходящие выделены.`
-      : chosen.length === 0
-        ? 'В этой пачке подходящих нет.'
-        : `Подходят ${chosen.length}.`
-  const opening = [
-    found > 0 ? `В архиве ${found} извещений по карточке.` : '',
-    input.seenBefore ? `Просмотрено ${input.reviewed.length}, всего за поиск ${seenCount}.` : `Просмотрено ${input.reviewed.length}.`,
-    fit,
-  ].filter(Boolean).join(' ')
-  const closing = modelLeft > 0
-    ? held > 0
-      ? `Модели можно отдать ещё ${modelLeft}. Остальные ${held} ей не отправляются, чтобы не тратить токены. Можно написать «следующие».`
-      : `Ещё не просмотрено ${modelLeft}. Можно написать «следующие».`
-    : held > 0
-      ? `Модель смотрит не больше ${COMPANY_MODEL_LIMIT} извещений за поиск. Остальные ${held} ей не отправлялись.`
-      : 'Это все извещения по карточке, дальше смотреть нечего.'
+        ? 'Ниже все найденные. Разбор ещё не запускался, поэтому зелёных карточек нет.'
+        : `Ниже все найденные. Подходящие по уже сделанному разбору выделены: ${chosen.length}.`
+      : input.showAll
+        ? chosen.length === 0
+          ? 'Подходящих нет. Ниже все просмотренные.'
+          : `Подходят ${chosen.length}. Ниже все просмотренные, подходящие выделены.`
+        : chosen.length === 0
+          ? 'В этой пачке подходящих нет.'
+          : `Подходят ${chosen.length}.`
+  const opening = input.foundOnly
+    ? [`В архиве ${found} извещений по карточке.`, fit].filter(Boolean).join(' ')
+    : [
+      found > 0 ? `В архиве ${found} извещений по карточке.` : '',
+      input.seenBefore ? `Просмотрено ${input.reviewed.length}, всего за поиск ${seenCount}.` : `Просмотрено ${input.reviewed.length}.`,
+      fit,
+    ].filter(Boolean).join(' ')
+  const closing = input.foundOnly
+    ? archiveLeft > 0
+      ? `Показаны первые ${input.reviewed.length}. Ещё ${archiveLeft} в этот ответ не поместились.`
+      : ''
+    : input.stepped && archiveLeft > 0
+      ? `Ещё ${archiveLeft}. Напишите «продолжить», и разбор пойдёт дальше.`
+      : modelLeft > 0
+        ? held > 0
+          ? `Модели можно отдать ещё ${modelLeft}. Остальные ${held} ей не отправляются, чтобы не тратить токены. Можно написать «продолжить».`
+          : `Ещё не просмотрено ${modelLeft}. Можно написать «продолжить».`
+        : held > 0
+          ? `Модель смотрит не больше ${COMPANY_MODEL_LIMIT} извещений за поиск. Остальные ${held} ей не отправлялись.`
+          : 'Это все извещения по карточке, дальше смотреть нечего.'
   const reasons = new Map(chosen.map((item) => [item.notice.number, item.reason]))
-  const listed = input.showAll ? input.reviewed : chosen.map((item) => item.notice)
+  const listed = input.showAll || input.foundOnly ? input.reviewed : chosen.map((item) => item.notice)
   const cards = listed.map((notice, index) => {
     const reason = reasons.get(notice.number) ?? ''
     const body = [
@@ -519,16 +617,16 @@ export function companyTenderReply(input: {
       reason ? `Почему подходит: ${reason}` : '',
       noticeCardLinks(notice),
     ].filter(Boolean).join('\n\n')
-    return input.showAll && reason ? quoteFit(body) : body
+    return (input.showAll || input.foundOnly) && reason ? quoteFit(body) : body
   })
-  const body = cards.length > 0 ? `\n\n${cards.join('\n\n---\n\n')}\n\n${closing}` : `\n\n${closing}`
+  const body = cards.length > 0 ? `\n\n${cards.join('\n\n---\n\n')}${closing ? `\n\n${closing}` : ''}` : closing ? `\n\n${closing}` : ''
   return `${head}${opening}${criteria}${body}${seen}`
 }
 
 export const COMPANY_TALK_SYSTEM = [
   'Ты ведёшь диалог о уже показанных закупках.',
   'Отвечай по карточкам и заданию компании из переписки. Не выдумывай номера, цены и заказчиков.',
-  'Если спрашивают про карточку, отвечай по ней. Если просят следующую пачку, предложи написать «следующие».',
+  'Если спрашивают про карточку, отвечай по ней. Если просят следующую пачку, предложи написать «продолжить».',
   'Пиши коротко по-русски.',
 ].join(' ')
 
@@ -543,7 +641,7 @@ export function companyTalkBrief(
     .join('\n\n')
     .slice(0, 4000)
   const earlier = messages.slice(0, -1).slice(-8).map((message) => {
-    const text = message.text.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').trim().slice(0, 2500)
+    const text = message.text.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\n*<!--\s*review-ask\s*-->/g, '').trim().slice(0, 2500)
     const who = message.role === 'assistant' ? 'Нора' : 'Пользователь'
     return text ? `${who}: ${text}` : ''
   }).filter(Boolean)
@@ -564,7 +662,7 @@ export function shownNoticeNumbers(messages: readonly { role: string; text: stri
       }
     }
   }
-  return [...numbers].slice(0, COMPANY_MODEL_LIMIT)
+  return [...numbers].slice(0, ARCHIVE_REMEMBER)
 }
 
 export function noticeNumbers(text: string) {
@@ -599,6 +697,18 @@ export function tenderTurn(
       mode: 'all' as const,
     }
   }
+  if (profile && reviewPending(messages) && asksToDecline(last)) {
+    return { terms: [] as string[], skip: [] as string[], source: last, exact: false, mode: 'decline' as const }
+  }
+  if (profile && reviewPending(messages) && asksToReview(last)) {
+    return {
+      terms: companyRecallTerms(companies),
+      skip: shownNoticeNumbers(messages),
+      source: `${profile}\n${last}`.slice(0, 4000),
+      exact: false,
+      mode: 'review' as const,
+    }
+  }
   if (asksForMore(last)) {
     const earlier = [...users].reverse().find((message) => message.text !== last && !asksForMore(message.text))
     const earlierText = earlier?.text ?? ''
@@ -606,7 +716,7 @@ export function tenderTurn(
     const terms = profile ? companyRecallTerms(companies) : wordsOf(source)
     return { terms, skip: shownNoticeNumbers(messages), source, exact: false, mode: 'more' as const }
   }
-  if (profile && hasShownList(messages) && !asksForList(last)) {
+  if (profile && (reviewPending(messages) || hasShownList(messages)) && !asksForList(last)) {
     return { terms: [] as string[], skip: [] as string[], source: last, exact: false, mode: 'talk' as const }
   }
   if (profile) {
@@ -615,7 +725,7 @@ export function tenderTurn(
       skip: [] as string[],
       source: `${profile}\n${last}`.slice(0, 4000),
       exact: false,
-      mode: 'search' as const,
+      mode: (asksForList(last) ? 'count' : 'search') as 'count' | 'search',
     }
   }
   return { terms: wordsOf(last), skip: [] as string[], source: last, exact: false, mode: 'search' as const }

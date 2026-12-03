@@ -1234,6 +1234,35 @@ describe('Nora settings chat request', () => {
 })
 
 describe('company procurement agent', () => {
+  const agreed = (answer = 'да') => [
+    { role: 'user' as const, text: 'Дай подходящие тендеры' },
+    { role: 'assistant' as const, text: 'В архиве 2 извещений. Разобрать их и оставить только подходящие?\n\n<!-- review-ask -->' },
+    { role: 'user' as const, text: answer },
+  ]
+
+  test('a request for suitable notices counts them and asks before the model reads any', async () => {
+    let asked = false
+    const events: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      [{ role: 'user', text: 'Дай подходящие тендеры' }],
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async () => ({ total: 613, pending: 613, notices: [] }),
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      { id: 'nora', name: 'Нора', ready: true, ask: async () => { asked = true; return '{"picks":[]}' } },
+    )) events.push(event)
+    const reply = events.map((event) => event.reply ?? '').join('')
+    expect(asked).toBe(false)
+    expect(reply).toContain('В архиве 613 извещений по карточке.')
+    expect(reply).toContain('Разобрать их и оставить только подходящие?')
+    expect(reply).toContain('review-ask')
+  })
+
   test('the selected agent reads the company card and drops notices it does not accept', async () => {
     const original = globalThis.fetch
     globalThis.fetch = (async () => {
@@ -1243,7 +1272,7 @@ describe('company procurement agent', () => {
     try {
       for await (const event of streamNoraChat(
         env,
-        [{ role: 'user', text: 'Дай подходящие тендеры' }],
+        agreed(),
         false,
         undefined,
         undefined,
@@ -1332,7 +1361,7 @@ describe('company procurement agent', () => {
     const events: Array<{ reply?: string }> = []
     for await (const event of streamNoraChat(
       env,
-      [{ role: 'user', text: 'Дай подходящие тендеры' }],
+      agreed(),
       false,
       undefined,
       undefined,
@@ -1362,17 +1391,49 @@ describe('company procurement agent', () => {
     expect(reply).not.toContain('следующие')
   })
 
-  test('a company search stops at 100 notices and does not call the model again', async () => {
-    const seen = Array.from({ length: 100 }, (_, index) => String(32515573000 + index)).join(',')
-    let asked = false
-    let take = 0
-    const events: Array<{ reply?: string }> = []
+  test('gemini reviews one hundred after a yes and the next hundred only after continue', async () => {
+    const notices = Array.from({ length: 150 }, (_, index) => ({
+      number: String(32515573000 + index),
+      law: '44-ФЗ',
+      object: `Поставка ${index + 1}`,
+      customer: 'Завод',
+      price: '10 ₽',
+      parsed: true,
+      snippet: 'искробезопасный ключ',
+    }))
+    const page = (skip: readonly string[], requested?: number) => {
+      const hidden = new Set(skip)
+      const left = notices.filter((notice) => !hidden.has(notice.number))
+      return { total: notices.length, pending: left.length, notices: left.slice(0, requested ?? 0) }
+    }
+    let asks = 0
+    const first: Array<{ reply?: string }> = []
+    for await (const event of streamNoraChat(
+      env,
+      agreed(),
+      false,
+      undefined,
+      undefined,
+      false,
+      true,
+      true,
+      async (_phrases, skip, requested) => page(skip, requested),
+      [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
+      { id: 'gemini', name: 'Gemini', ready: true, ask: async () => { asks += 1; return '{"picks":[{"number":"32515573000","reason":"ключ"}]}' } },
+    )) first.push(event)
+    const firstReply = first.map((event) => event.reply ?? '').join('')
+    expect(asks).toBe(1)
+    expect(firstReply).toContain('Просмотрено 100.')
+    expect(firstReply).toContain('Ещё 50.')
+    expect(firstReply).toContain('продолжить')
+    asks = 0
+    const second: Array<{ reply?: string }> = []
     for await (const event of streamNoraChat(
       env,
       [
-        { role: 'user', text: 'Дай подходящие тендеры' },
-        { role: 'assistant', text: `В архиве 5000.\n\n<!-- seen:${seen} -->` },
-        { role: 'user', text: 'следующие' },
+        ...agreed(),
+        { role: 'assistant', text: firstReply },
+        { role: 'user', text: 'продолжить' },
       ],
       false,
       undefined,
@@ -1380,22 +1441,22 @@ describe('company procurement agent', () => {
       false,
       true,
       true,
-      async (_phrases, _skip, requested) => {
-        take = requested ?? 0
-        return { total: 5000, pending: 4900, notices: [] }
+      async (_phrases, skip, requested) => {
+        expect(skip.length).toBeGreaterThanOrEqual(100)
+        return page(skip, requested)
       },
       [{ name: 'СПЕЦГАЗ', prompt: 'Искробезопасный инструмент' }],
-      { id: 'gemini', name: 'Gemini', ready: true, ask: async () => { asked = true; return '{"picks":[]}' } },
-    )) events.push(event)
-    expect(asked).toBe(false)
-    expect(take).toBe(1)
-    const reply = events.map((event) => event.reply ?? '').join('')
-    expect(reply).toContain('не больше 100')
-    expect(reply).toContain('4900')
+      { id: 'gemini', name: 'Gemini', ready: true, ask: async () => { asks += 1; return '{"picks":[{"number":"32515573100","reason":"ещё ключ"}]}' } },
+    )) second.push(event)
+    const secondReply = second.map((event) => event.reply ?? '').join('')
+    expect(asks).toBe(1)
+    expect(secondReply).toContain('Просмотрено 50, всего за поиск 150.')
+    expect(secondReply).toContain('ещё ключ')
+    expect(secondReply).toContain('дальше смотреть нечего')
   })
 
   test('nora walks every remaining notice in batches of twenty and answers once', async () => {
-    const notices = Array.from({ length: 45 }, (_, index) => ({
+    const notices = Array.from({ length: 120 }, (_, index) => ({
       number: String(32515573000 + index),
       law: '44-ФЗ',
       object: `Поставка ${index + 1}`,
@@ -1408,7 +1469,7 @@ describe('company procurement agent', () => {
     const events: Array<{ reply?: string; progress?: string }> = []
     for await (const event of streamNoraChat(
       env,
-      [{ role: 'user', text: 'Дай подходящие тендеры' }],
+      agreed(),
       false,
       undefined,
       undefined,
@@ -1432,13 +1493,14 @@ describe('company procurement agent', () => {
         },
       },
     )) events.push(event)
-    expect(asks.length).toBe(3)
+    expect(asks.length).toBe(6)
     const reply = events.map((event) => event.reply ?? '').join('')
-    expect(reply).toContain('Просмотрено 45.')
-    expect(reply).toContain('Подходят 3.')
+    expect(reply).toContain('Просмотрено 120.')
+    expect(reply).toContain('Подходят 6.')
     expect(reply).not.toContain('следующие')
-    expect(events.some((event) => event.progress === 'Проанализировала 0, осталось 45')).toBe(true)
-    expect(events.some((event) => event.progress === 'Проанализировала 45, осталось 0')).toBe(true)
+    expect(events.some((event) => event.progress === 'Проанализировала 0 из 120 · 0%')).toBe(true)
+    expect(events.some((event) => event.progress?.includes('120 из 120 · 100%'))).toBe(true)
+    expect(events.some((event) => event.progress?.includes('примерно'))).toBe(true)
   })
 
   test('nora lists every reviewed notice when the person asks for all of them', async () => {
@@ -1447,7 +1509,7 @@ describe('company procurement agent', () => {
       env,
       [
         { role: 'user', text: 'Дай подходящие тендеры' },
-        { role: 'assistant', text: 'Подходят 1.\n\n<!-- seen:32515573000 -->' },
+        { role: 'assistant', text: 'Подходят 1.\n\n**1. Ключ**\n\n44-ФЗ № 32515573000\n\nПочему подходит: ключ\n\n<!-- seen:32515573000 -->' },
         { role: 'user', text: 'дай все 2 извещений' },
       ],
       false,
@@ -1469,11 +1531,13 @@ describe('company procurement agent', () => {
         id: 'nora',
         name: 'Нора',
         ready: true,
-        ask: async () => '{"picks":[{"number":"32515573000","reason":"ключ"}]}',
+        ask: async () => {
+          throw new Error('the full list should reuse the earlier review')
+        },
       },
     )) events.push(event)
     const reply = events.map((event) => event.reply ?? '').join('')
-    expect(reply).toContain('Ниже все просмотренные, подходящие выделены.')
+    expect(reply).toContain('Ниже все найденные. Подходящие по уже сделанному разбору выделены: 1.')
     expect(reply).toContain('> **1. Ключ**')
     expect(reply).toContain('**2. Газ**')
     expect(reply).not.toContain('> **2. Газ**')

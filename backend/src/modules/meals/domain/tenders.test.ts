@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { buildNoraChatRequest } from './nora-chat'
-import { archiveTenderBlock, asksForAll, asksForMore, companyCriteriaText, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, shownNoticeNumbers, tenderSearchQuery, tenderTurn } from './tenders'
+import { archiveTenderBlock, asksForAll, asksForMore, asksToDecline, asksToReview, companyCriteriaText, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, reviewOffer, shownNoticeNumbers, tenderProgress, tenderSearchQuery, tenderTurn } from './tenders'
 
 const CARD = `
 <div class="search-registry-entry-block box-shadow-search-input">
@@ -232,11 +232,27 @@ test('a question about shown cards stays with those cards', () => {
   ], companies)
   expect(all.mode).toBe('all')
   expect(all.skip).toEqual([])
+  expect(tenderTurn([{ role: 'user', text: 'Дай подходящие тендеры' }], companies).mode).toBe('count')
+  const offer = [
+    { role: 'user', text: 'Дай подходящие тендеры' },
+    { role: 'assistant', text: reviewOffer({ names: 'СПЕЦГАЗ', found: 613, agent: 'nora', companies }) },
+  ]
+  expect(offer[1]?.text).toContain('Разобрать их и оставить только подходящие?')
+  expect(offer[1]?.text).toContain('review-ask')
+  expect(tenderTurn([...offer, { role: 'user', text: 'Почему так много?' }], companies).mode).toBe('talk')
+  expect(tenderTurn([...offer, { role: 'user', text: 'да' }], companies).mode).toBe('review')
+  expect(tenderTurn([...offer, { role: 'user', text: 'нет' }], companies).mode).toBe('decline')
+  expect(asksToReview('Дай подходящие тендеры')).toBe(false)
+  expect(asksToReview('давай')).toBe(true)
+  expect(asksToDecline('не надо')).toBe(true)
+  expect(asksForMore('продолжить')).toBe(true)
+  expect(tenderProgress(0, 613)).toBe('Проанализировала 0 из 613 · 0%')
+  expect(tenderProgress(20, 45, 20_000)).toBe('Проанализировала 20 из 45 · 44%, примерно 25 с')
   const full = companyTenderReply({ names: 'СПЕЦГАЗ', found: 2, left: 0, reviewed: [
     { number: '32515573734', law: '223-ФЗ', object: 'Клещи', customer: 'Завод', price: '10 ₽', parsed: true, snippet: '' },
     { number: '32515573735', law: '44-ФЗ', object: 'Газ', customer: 'Центр', price: '20 ₽', parsed: true, snippet: '' },
-  ], picks: [{ number: '32515573734', reason: 'клещи' }], showAll: true })
-  expect(full).toContain('Ниже все просмотренные, подходящие выделены.')
+  ], picks: [{ number: '32515573734', reason: 'клещи' }], foundOnly: true })
+  expect(full).toContain('Ниже все найденные. Подходящие по уже сделанному разбору выделены: 1.')
   expect(full).toContain('> **1. Клещи**')
   expect(full).toContain('Почему подходит: клещи')
   expect(full).toContain('**2. Газ**')

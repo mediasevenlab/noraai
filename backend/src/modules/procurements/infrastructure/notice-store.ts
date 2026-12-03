@@ -258,7 +258,7 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
         ? `${filter.where} AND (${anchors.map((anchor) => anchor.sql).join(' OR ')})`
         : filter.where
       const totalRow = db.query(`SELECT COUNT(*) AS count FROM notices WHERE ${matched}`).get(params) as { count: number }
-      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 100)
+      const safeSkip = skip.filter((item) => /^\d+$/.test(item)).slice(0, 2000)
       for (const [index, item] of safeSkip.entries()) params[`$skip${index}`] = item
       const where = safeSkip.length === 0
         ? matched

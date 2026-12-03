@@ -12,10 +12,12 @@ import {
   COMPANY_JUDGE_SYSTEM,
   COMPANY_TALK_SYSTEM,
   companyJudgeUser,
+  ARCHIVE_REMEMBER,
   COMPANY_MODEL_LIMIT,
-  companyModelAllowance,
   companyTalkBrief,
   companyTenderReply,
+  rememberedPicks,
+  reviewOffer,
   rankCompanyNotices,
   fallbackTenderTerms,
   missingAgentReply,
@@ -692,7 +694,7 @@ async function* archiveSearchEvents(
       yield { reply: await talkAboutCompany(messages, companies, signal, judge) }
       return
     }
-    yield* judgeCompanyArchive(turn, companies, searchArchive, signal, judge)
+    yield* judgeCompanyArchive(turn, companies, searchArchive, signal, judge, rememberedPicks(turns))
     return
   }
   const terms = turn.exact || turn.terms.length > 0
@@ -715,41 +717,46 @@ async function* judgeCompanyArchive(
   searchArchive: (phrases: readonly string[], skip: readonly string[], take?: number, required?: readonly string[]) => { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] } | Promise<{ total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }>,
   signal: AbortSignal | undefined,
   judge?: TenderJudge,
+  remembered: readonly TenderPick[] = [],
 ) {
   const names = companies.map((company) => company.name.trim()).filter(Boolean).join(', ')
   const speaker = judge ?? { id: 'nora' as const, name: 'Нора', ready: false, ask: async () => '' }
+  if (turn.mode === 'all') {
+    yield* listFoundArchive(turn, companies, searchArchive, signal, names, remembered)
+    return
+  }
   if (!speaker.ready) {
     yield { reply: missingAgentReply(speaker) }
     return
   }
-  const seenBefore = turn.skip.length
-  const allowance = companyModelAllowance(seenBefore)
-  const listAll = turn.mode === 'all'
-  if (speaker.id === 'nora' && allowance > 0) {
-    yield* walkNoraArchive(turn, companies, searchArchive, signal, speaker, names, seenBefore, allowance, listAll)
+  if (turn.mode === 'count') {
+    let page: { total: number }
+    try {
+      page = await searchArchive(turn.terms, [], 1)
+    } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+      yield { reply: 'Архив закупок сейчас не отвечает.' }
+      return
+    }
+    yield { reply: reviewOffer({ names, found: page.total, agent: speaker.id, companies }) }
     return
   }
-  const wide = speaker.id === 'gemini'
-  const batch = allowance === 0 ? 1 : Math.min(wide ? COMPANY_MODEL_LIMIT : 20, allowance)
+  if (turn.mode === 'decline') {
+    yield { reply: `${names ? `Компании: ${names}.\n` : ''}Хорошо, разбор не начинаю. Найденные извещения можно вывести, если написать «полный список».` }
+    return
+  }
+  const seenBefore = turn.skip.length
+  if (speaker.id === 'nora') {
+    yield* walkNoraArchive(turn, companies, searchArchive, signal, speaker, names, seenBefore, ARCHIVE_REMEMBER)
+    return
+  }
+  const batch = speaker.id === 'gemini' ? COMPANY_MODEL_LIMIT : 20
   let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
   try {
-    const fetchCount = allowance === 0 ? 1 : batch
-    page = await searchArchive(turn.terms, turn.skip, fetchCount)
+    page = await searchArchive(turn.terms, turn.skip, batch)
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
     yield { reply: 'Архив закупок сейчас не отвечает.' }
-    return
-  }
-  if (allowance === 0) {
-    yield { reply: companyTenderReply({
-      names,
-      found: page.total,
-      left: Math.max(0, page.pending ?? page.total),
-      reviewed: [],
-      picks: [],
-      seenBefore,
-      companies,
-    }) }
     return
   }
   const reviewed = rankCompanyNotices(page.notices, companies).slice(0, batch)
@@ -758,8 +765,11 @@ async function* judgeCompanyArchive(
     yield { reply: companyTenderReply({ names, found: page.total, left: 0, reviewed: [], picks: [], seenBefore, companies }) }
     return
   }
+  const started = Date.now()
+  yield { progress: tenderProgress(0, reviewed.length) }
   try {
     const reply = await speaker.ask(COMPANY_JUDGE_SYSTEM, companyJudgeUser(companies, reviewed), signal)
+    yield { progress: tenderProgress(reviewed.length, reviewed.length, Math.max(1, Date.now() - started)) }
     const parsed = parseTenderPicks(reply, new Set(reviewed.map((notice) => notice.number)))
     yield { reply: companyTenderReply({
       names,
@@ -769,13 +779,50 @@ async function* judgeCompanyArchive(
       picks: parsed.picks,
       unreadable: !parsed.ok,
       seenBefore,
-      showAll: listAll,
+      stepped: left > 0,
       companies,
     }) }
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
     yield { reply: `${names ? `Компании: ${names}.\n` : ''}${speaker.name} сейчас не отвечает. Попробуйте ещё раз.` }
   }
+}
+
+async function* listFoundArchive(
+  turn: { terms: string[] },
+  companies: readonly CompanySearchProfile[],
+  searchArchive: (phrases: readonly string[], skip: readonly string[], take?: number, required?: readonly string[]) => { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] } | Promise<{ total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }>,
+  signal: AbortSignal | undefined,
+  names: string,
+  remembered: readonly TenderPick[],
+) {
+  const collected: ArchiveTenderNotice[] = []
+  const skip: string[] = []
+  let total = 0
+  try {
+    while (collected.length < ARCHIVE_REMEMBER) {
+      const page = await searchArchive(turn.terms, skip, COMPANY_MODEL_LIMIT)
+      total = page.total
+      if (page.notices.length === 0) break
+      collected.push(...page.notices)
+      skip.push(...page.notices.map((notice) => notice.number))
+      if (collected.length >= (page.total ?? collected.length)) break
+    }
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
+    yield { reply: 'Архив закупок сейчас не отвечает.' }
+    return
+  }
+  const known = new Set(collected.map((notice) => notice.number))
+  yield { reply: companyTenderReply({
+    names,
+    found: total,
+    left: Math.max(0, total - collected.length),
+    reviewed: collected,
+    picks: remembered.filter((pick) => known.has(pick.number)),
+    foundOnly: true,
+    companies,
+  }) }
 }
 
 async function* walkNoraArchive(
@@ -787,7 +834,6 @@ async function* walkNoraArchive(
   names: string,
   seenBefore: number,
   allowance: number,
-  listAll: boolean,
 ) {
   const batch = 20
   const skip = [...turn.skip]
@@ -797,6 +843,7 @@ async function* walkNoraArchive(
   let left = 0
   let goal = 0
   let unreadable = false
+  const started = Date.now()
   while (reviewed.length < allowance) {
     let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
     try {
@@ -814,7 +861,8 @@ async function* walkNoraArchive(
       left = Math.max(0, page.pending ?? 0)
       break
     }
-    yield { progress: tenderProgress(reviewed.length, Math.max(0, goal - reviewed.length)) }
+    const elapsed = () => reviewed.length > 0 ? Math.max(1, Date.now() - started) : 0
+    yield { progress: tenderProgress(reviewed.length, goal, elapsed()) }
     try {
       const reply = await speaker.ask(COMPANY_JUDGE_SYSTEM, companyJudgeUser(companies, slice), signal)
       const parsed = parseTenderPicks(reply, new Set(slice.map((notice) => notice.number)))
@@ -828,7 +876,7 @@ async function* walkNoraArchive(
     reviewed.push(...slice)
     skip.push(...slice.map((notice) => notice.number))
     left = Math.max(0, (page.pending ?? 0) - slice.length)
-    yield { progress: tenderProgress(reviewed.length, Math.max(0, goal - reviewed.length)) }
+    yield { progress: tenderProgress(reviewed.length, goal, elapsed()) }
     if (slice.length < room || left === 0 || unreadable) break
   }
   yield {
@@ -840,7 +888,7 @@ async function* walkNoraArchive(
       picks,
       unreadable,
       seenBefore,
-      showAll: listAll,
+      stepped: left > 0,
       companies,
     }),
   }
