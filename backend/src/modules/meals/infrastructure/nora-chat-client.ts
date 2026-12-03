@@ -14,7 +14,6 @@ import {
   companyJudgeUser,
   COMPANY_MODEL_LIMIT,
   companyModelAllowance,
-  companyRequiredPhrases,
   companyTalkBrief,
   companyTenderReply,
   rankCompanyNotices,
@@ -734,9 +733,8 @@ async function* judgeCompanyArchive(
   const batch = allowance === 0 ? 1 : Math.min(wide ? COMPANY_MODEL_LIMIT : 20, allowance)
   let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
   try {
-    const required = companyRequiredPhrases(companies)
-    const fetchCount = allowance === 0 ? 1 : wide ? batch : required.length > 0 ? Math.min(40, allowance) : batch
-    page = await searchArchive(turn.terms, turn.skip, fetchCount, required)
+    const fetchCount = allowance === 0 ? 1 : batch
+    page = await searchArchive(turn.terms, turn.skip, fetchCount)
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
     yield { reply: 'Архив закупок сейчас не отвечает.' }
@@ -791,7 +789,6 @@ async function* walkNoraArchive(
   allowance: number,
   listAll: boolean,
 ) {
-  const required = companyRequiredPhrases(companies)
   const batch = 20
   const skip = [...turn.skip]
   const reviewed: ArchiveTenderNotice[] = []
@@ -803,7 +800,7 @@ async function* walkNoraArchive(
   while (reviewed.length < allowance) {
     let page: { total: number; pending?: number; notices: readonly ArchiveTenderNotice[] }
     try {
-      page = await searchArchive(turn.terms, skip, Math.min(batch, allowance - reviewed.length), required)
+      page = await searchArchive(turn.terms, skip, Math.min(batch, allowance - reviewed.length))
     } catch (error) {
       if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
       yield { reply: 'Архив закупок сейчас не отвечает.' }

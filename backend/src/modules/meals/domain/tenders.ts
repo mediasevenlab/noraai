@@ -120,7 +120,7 @@ function profileText(companies: readonly CompanySearchProfile[]) {
     .slice(0, 4000)
 }
 
-const RECALL_LIMIT = 16
+const SEARCH_LIMIT = 32
 
 /** Words that mean the company's own product, not the ordinary nouns in its catalog. */
 const ANCHOR_HINTS = [
@@ -224,27 +224,95 @@ function recallSource(companies: readonly CompanySearchProfile[]) {
     .join('\n')
 }
 
-function recallStems(companies: readonly CompanySearchProfile[]) {
-  const source = recallSource(companies)
-  const text = folded(source)
-  if (!text) return []
-  const hints = RECALL_HINTS.filter((hint) => hintPresent(text, hint))
-  const words = text
-    .split(/[^\p{L}\p{N}]+/u)
-    .map((word) => wordStem(word))
-    .filter((stem) => stem.length >= 4 && !RECALL_SKIP.has(stem) && !STOP_WORDS.has(stem))
-  return [...new Set([...hints, ...words])]
+/** Tool words that match thousands of ordinary notices. They do not open the archive on their own. */
+const BROAD_STEMS = new Set([
+  'ключ',
+  'молот',
+  'лопат',
+  'ножи',
+  'нож',
+  'щетк',
+  'клещ',
+  'инструмен',
+  'фланц',
+  'головк',
+  'ножниц',
+  'отверт',
+  'топор',
+  'ломы',
+  'лом',
+  'ворот',
+])
+
+/** Adjectives and service words from a long card. They are not a product name. */
+const FREE_SKIP = new Set([
+  'изолирова',
+  'техническ',
+  'механическ',
+  'слесарн',
+  'монтажн',
+  'стальн',
+  'комбинирова',
+  'удлиненн',
+  'диагональн',
+  'переходни',
+  'взрывоопасн',
+  'искробезопасн',
+  'новосибирск',
+  'резервуа',
+  'номенклату',
+  'обязательн',
+  'абразивн',
+  'алюминиев',
+  'бериллиев',
+  'отдельн',
+  'разгонщи',
+])
+
+export type CompanySearchPlan = {
+  properties: string[]
+  products: string[]
+  broad: string[]
+}
+
+/** How the archive is opened: a property, or a specific product named on the card. */
+export function companySearchPlan(companies: readonly CompanySearchProfile[]): CompanySearchPlan {
+  const text = folded(recallSource(companies))
+  if (!text) return { properties: [], products: [], broad: [] }
+  const properties = ANCHOR_HINTS.filter((hint) => hintPresent(text, hint))
+  const hinted = RECALL_HINTS.filter((hint) => hintPresent(text, hint) && !properties.includes(hint) && (properties.length === 0 || !BROAD_STEMS.has(hint)))
+  if (properties.length === 0) {
+    const stems = text
+      .split(/[^\p{L}\p{N}]+/u)
+      .map((word) => wordStem(word))
+      .filter((stem) => stem.length >= 4 && !STOP_WORDS.has(stem) && !RECALL_SKIP.has(stem))
+    const products = [...new Set([...hinted, ...stems])].slice(0, SEARCH_LIMIT)
+    return { properties, products, broad: [] }
+  }
+  const covered = [...properties, ...hinted]
+  const free: string[] = []
+  for (const word of text.split(/[^\p{L}\p{N}]+/u)) {
+    if (word.length < 7) continue
+    const stem = wordStem(word)
+    if (stem.length < 6) continue
+    if (BROAD_STEMS.has(stem) || STOP_WORDS.has(stem) || RECALL_SKIP.has(stem) || FREE_SKIP.has(stem)) continue
+    if (covered.some((item) => stem.startsWith(item) || item.startsWith(stem)) || free.includes(stem)) continue
+    free.push(stem)
+  }
+  free.sort((left, right) => right.length - left.length || left.localeCompare(right, 'ru'))
+  const products = [...hinted, ...free].slice(0, Math.max(0, SEARCH_LIMIT - properties.length))
+  const broad = [...BROAD_STEMS].filter((stem) => hintPresent(text, stem)).sort((left, right) => left.localeCompare(right, 'ru'))
+  return { properties, products, broad }
 }
 
 /** Short stems for the archive. A prose card is not searched as its first sentences. */
 export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
-  const terms = recallStems(companies).slice(0, RECALL_LIMIT)
+  const plan = companySearchPlan(companies)
+  const terms = [...plan.properties, ...plan.products]
   if (terms.length > 0) return terms
   const name = tenderSearchQuery(companies.map((company) => company.name).join(' '))
   return name ? [name.slice(0, 40)] : []
 }
-
-const REQUIRED_LIMIT = 8
 
 function quotedWords(words: readonly string[]) {
   return words.map((word) => `«${word}»`).join(', ')
@@ -252,29 +320,29 @@ function quotedWords(words: readonly string[]) {
 
 /** Plain explanation of the archive filter, before the model reads any notice. */
 export function companyCriteriaText(companies: readonly CompanySearchProfile[]) {
-  const recall = companyRecallTerms(companies)
-  const required = companyRequiredPhrases(companies)
-  const usedRequired = required.slice(0, REQUIRED_LIMIT)
+  const plan = companySearchPlan(companies)
   const lines = [
-    'Первый отбор делается по скачанному архиву госзакупок, до того как модель читает карточки.',
-    'Слова берутся из карточки компании, из описания того, что она продаёт, до фразы «не подходит». Слово ищется по началу: «искробезопас» находит «искробезопасный».',
+    'Этап 1. Весь скачанный архив, по полному тексту извещения.',
+    'Берём извещения, которые уже скачаны. Слово ищется по всему разобранному тексту, не только по заголовку, и по началу слова: «искробезопас» находит «искробезопасный».',
   ]
-  if (recall.length === 0 && usedRequired.length === 0) {
+  if (plan.properties.length === 0 && plan.products.length === 0) {
     lines.push('По карточке не собралось ни одного слова, поэтому архив по словам не отфильтрован.')
     return lines.join('\n\n')
   }
-  if (recall.length > 0) {
-    lines.push(`Извещение попадает в список, если в его тексте есть хотя бы одно из этих слов: ${quotedWords(recall)}.`)
+  if (plan.properties.length > 0) {
+    lines.push(`Извещение остаётся, если в полном тексте есть отличительное свойство из карточки: ${quotedWords(plan.properties)}.`)
   }
-  if (usedRequired.length > 0) {
-    lines.push(`В карточке есть отличительное свойство. Извещение остаётся, когда в тексте есть хотя бы одно из них: ${quotedWords(usedRequired)}. Обычное слово из каталога оставляет извещение только вместе с таким свойством.`)
+  if (plan.products.length > 0) {
+    lines.push(`Также остаётся извещение, где назван конкретный товар с карточки, даже без этого свойства: ${quotedWords(plan.products)}.`)
   }
-  const omitted = recallStems(companies).slice(RECALL_LIMIT)
-  const omittedRequired = required.slice(REQUIRED_LIMIT)
-  const leftOut = [...omitted, ...omittedRequired]
-  if (leftOut.length > 0) {
-    lines.push(`Эти слова карточки в отбор не вошли, потому что за один поиск берётся не больше ${RECALL_LIMIT} слов и не больше ${REQUIRED_LIMIT} свойств: ${quotedWords(leftOut)}.`)
+  if (plan.broad.length > 0) {
+    lines.push(`Эти слова с карточки сами по себе извещение не оставляют: ${quotedWords(plan.broad)}. Таких закупок тысячи, и без свойства или конкретного товара это обычный инструмент.`)
   }
+  lines.push('Число в строке «В архиве …» — это сколько извещений осталось после этого этапа. Строки карточки после «не подходит» здесь ещё не участвуют.')
+  lines.push('Этап 2. Модель читает короткий фрагмент, не всё извещение целиком.')
+  lines.push('Ей отдаются название, заказчик, цена и кусок полного текста вокруг найденных слов. Нора идёт пачками по 20, пока не пройдёт список, но не больше 100 за один запрос. На этом этапе она читает карточку целиком, включая «не подходит» и все названные товары.')
+  lines.push('Этап 3. Подходящие.')
+  lines.push('Модель оставляет извещения, где предмет поставки совпадает с заданием, и коротко пишет, почему. Остальные из просмотренных в этот ответ не попадают, если не просили показать весь список.')
   return lines.join('\n\n')
 }
 

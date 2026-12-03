@@ -40,7 +40,7 @@ export function normalizeSavedQuery(
   phraseLimit = MAX_PHRASES,
 ): SavedNoticeQuery {
   const source = phrases.length > 0 ? phrases : [text]
-  const limit = Math.min(16, Math.max(1, Math.trunc(phraseLimit)))
+  const limit = Math.min(32, Math.max(1, Math.trunc(phraseLimit)))
   const seen = new Set<string>()
   const keys: string[] = []
   for (const item of source) {

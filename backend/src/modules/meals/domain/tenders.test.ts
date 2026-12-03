@@ -108,6 +108,7 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   const prompt = [
     'Компания СПЕЦГАЗ. Искробезопасный и неискрящий инструмент, ключи и клещи.',
     'Отдельно: разгонщики фланцев механические.',
+    'Отдельно, этого на сайте нет: труборез ручной.',
     'Не подходит поставка газов и обычный абразивный инструмент.',
   ].join('\n')
   const companies = [{ name: 'СПЕЦГАЗ', prompt }]
@@ -115,7 +116,9 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(companyRecallTerms(companies)).toEqual(turn.terms)
   expect(turn.terms.some((term) => term.startsWith('искробезопас'))).toBe(true)
   expect(turn.terms).toContain('разгон')
-  expect(turn.terms).toContain('фланц')
+  expect(turn.terms).toContain('трубор')
+  expect(turn.terms).not.toContain('фланц')
+  expect(turn.terms).not.toContain('ключ')
   expect(turn.terms.join(' ')).not.toContain('абразив')
   expect(turn.terms.every((term) => !term.includes(' '))).toBe(true)
   expect(turn.terms.join(' ')).not.toContain('подходящ')
@@ -170,9 +173,15 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(stopped).toContain('Остальные 4900 ей не отправлялись')
   expect(stopped).not.toContain('следующие')
   const criteria = companyCriteriaText(companies)
+  expect(criteria).toContain('Этап 1.')
+  expect(criteria).toContain('полному тексту')
   expect(criteria).toContain('«искробезопас»')
+  expect(criteria).toContain('«трубор»')
   expect(criteria).toContain('«ключ»')
-  expect(criteria).toContain('«разгон фланц»')
+  expect(criteria).toContain('«фланц»')
+  expect(criteria).toContain('Этап 2.')
+  expect(criteria).toContain('не всё извещение целиком')
+  expect(criteria.indexOf('Этап 2.')).toBeGreaterThan(criteria.indexOf('«трубор»'))
   expect(criteria).not.toContain('абразив')
   const explained = companyTenderReply({ names: 'СПЕЦГАЗ', found: 81, left: 0, reviewed: notices, picks: parsed.picks, companies })
   expect(explained.indexOf('```nora-criteria')).toBeGreaterThan(explained.indexOf('Подходят 1.'))
