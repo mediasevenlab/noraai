@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import { buildNoraChatRequest } from './nora-chat'
-import { archiveTenderBlock, asksForAll, asksForMore, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, shownNoticeNumbers, tenderSearchQuery, tenderTurn } from './tenders'
+import { archiveTenderBlock, asksForAll, asksForMore, companyCriteriaText, companyRecallTerms, companyRequiredPhrases, companyTalkBrief, companyTenderReply, fallbackTenderTerms, formatTenderNotices, parseTenderPicks, parseTenderSearch, rankCompanyNotices, shownNoticeNumbers, tenderSearchQuery, tenderTurn } from './tenders'
 
 const CARD = `
 <div class="search-registry-entry-block box-shadow-search-input">
@@ -169,6 +169,15 @@ test('a company card is recalled by stems, and the model keeps only the notices 
   expect(stopped).toContain('не больше 100')
   expect(stopped).toContain('Остальные 4900 ей не отправлялись')
   expect(stopped).not.toContain('следующие')
+  const criteria = companyCriteriaText(companies)
+  expect(criteria).toContain('«искробезопас»')
+  expect(criteria).toContain('«ключ»')
+  expect(criteria).toContain('«разгон фланц»')
+  expect(criteria).not.toContain('абразив')
+  const explained = companyTenderReply({ names: 'СПЕЦГАЗ', found: 81, left: 0, reviewed: notices, picks: parsed.picks, companies })
+  expect(explained.indexOf('```nora-criteria')).toBeGreaterThan(explained.indexOf('Подходят 1.'))
+  expect(explained.indexOf('**1. Поставка клещей взрывобезопасных**')).toBeGreaterThan(explained.indexOf('```nora-criteria'))
+  expect(explained).toContain('«ключ»')
   expect(companyRequiredPhrases(companies)).toContain('искробезопас')
   expect(companyRequiredPhrases(companies)).toContain('разгон фланц')
   expect(companyRequiredPhrases(companies)).not.toContain('ключ')

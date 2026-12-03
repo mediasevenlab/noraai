@@ -62,8 +62,12 @@ function layout(markdown: string, origin: string, font: FontFace): Page[] {
   return pages.length > 0 ? pages : [{ lines: [], links: [] }]
 }
 
+function revealCriteria(markdown: string) {
+  return markdown.replace(/```nora-criteria\n([\s\S]*?)```/g, (_match, body: string) => `**Критерии поиска**\n\n${body.trim()}`)
+}
+
 function reportParagraphs(markdown: string, origin: string): Run[][] {
-  const clean = markdown.replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\r/g, '')
+  const clean = revealCriteria(markdown).replace(/\n*<!--\s*seen:[0-9,]+\s*-->/g, '').replace(/\r/g, '')
   return clean.split(/\n{2,}/).flatMap((block) => {
     const text = block.trim()
     if (text === '---') return [[{ text: '', href: '', gap: true }]]

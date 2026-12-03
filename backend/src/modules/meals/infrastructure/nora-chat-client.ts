@@ -750,13 +750,14 @@ async function* judgeCompanyArchive(
       reviewed: [],
       picks: [],
       seenBefore,
+      companies,
     }) }
     return
   }
   const reviewed = rankCompanyNotices(page.notices, companies).slice(0, batch)
   const left = Math.max(0, (page.pending ?? page.total) - reviewed.length)
   if (reviewed.length === 0) {
-    yield { reply: companyTenderReply({ names, found: page.total, left: 0, reviewed: [], picks: [], seenBefore }) }
+    yield { reply: companyTenderReply({ names, found: page.total, left: 0, reviewed: [], picks: [], seenBefore, companies }) }
     return
   }
   try {
@@ -771,6 +772,7 @@ async function* judgeCompanyArchive(
       unreadable: !parsed.ok,
       seenBefore,
       showAll: listAll,
+      companies,
     }) }
   } catch (error) {
     if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) throw error
@@ -842,6 +844,7 @@ async function* walkNoraArchive(
       unreadable,
       seenBefore,
       showAll: listAll,
+      companies,
     }),
   }
 }

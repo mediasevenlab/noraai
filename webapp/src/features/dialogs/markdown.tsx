@@ -29,6 +29,7 @@ import { useAuth } from '@/features/auth'
 import { cn } from '@/lib/utils'
 
 import { DiskTreeBlock } from './disk-tree'
+import { SearchCriteriaBlock } from './search-criteria'
 import { prepareDialogMarkdown } from './markdown-prepare'
 import { bannerSpans, sheetColumnWidths, tableHeading } from './table-layout'
 
@@ -486,6 +487,10 @@ export function DialogMarkdown() {
         'nora-disk': {
           CodeHeader: () => null,
           SyntaxHighlighter: ({ code }) => <DiskTreeBlock code={code} />,
+        },
+        'nora-criteria': {
+          CodeHeader: () => null,
+          SyntaxHighlighter: ({ code }) => <SearchCriteriaBlock code={code} />,
         },
       }}
       preprocess={prepareDialogMarkdown}

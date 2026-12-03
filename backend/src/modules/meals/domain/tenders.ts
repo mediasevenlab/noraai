@@ -224,8 +224,7 @@ function recallSource(companies: readonly CompanySearchProfile[]) {
     .join('\n')
 }
 
-/** Short stems for the archive. A prose card is not searched as its first sentences. */
-export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
+function recallStems(companies: readonly CompanySearchProfile[]) {
   const source = recallSource(companies)
   const text = folded(source)
   if (!text) return []
@@ -234,10 +233,56 @@ export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
     .split(/[^\p{L}\p{N}]+/u)
     .map((word) => wordStem(word))
     .filter((stem) => stem.length >= 4 && !RECALL_SKIP.has(stem) && !STOP_WORDS.has(stem))
-  const terms = [...new Set([...hints, ...words])].slice(0, RECALL_LIMIT)
+  return [...new Set([...hints, ...words])]
+}
+
+/** Short stems for the archive. A prose card is not searched as its first sentences. */
+export function companyRecallTerms(companies: readonly CompanySearchProfile[]) {
+  const terms = recallStems(companies).slice(0, RECALL_LIMIT)
   if (terms.length > 0) return terms
   const name = tenderSearchQuery(companies.map((company) => company.name).join(' '))
   return name ? [name.slice(0, 40)] : []
+}
+
+const REQUIRED_LIMIT = 8
+
+function quotedWords(words: readonly string[]) {
+  return words.map((word) => `«${word}»`).join(', ')
+}
+
+/** Plain explanation of the archive filter, before the model reads any notice. */
+export function companyCriteriaText(companies: readonly CompanySearchProfile[]) {
+  const recall = companyRecallTerms(companies)
+  const required = companyRequiredPhrases(companies)
+  const usedRequired = required.slice(0, REQUIRED_LIMIT)
+  const lines = [
+    'Первый отбор делается по скачанному архиву госзакупок, до того как модель читает карточки.',
+    'Слова берутся из карточки компании, из описания того, что она продаёт, до фразы «не подходит». Слово ищется по началу: «искробезопас» находит «искробезопасный».',
+  ]
+  if (recall.length === 0 && usedRequired.length === 0) {
+    lines.push('По карточке не собралось ни одного слова, поэтому архив по словам не отфильтрован.')
+    return lines.join('\n\n')
+  }
+  if (recall.length > 0) {
+    lines.push(`Извещение попадает в список, если в его тексте есть хотя бы одно из этих слов: ${quotedWords(recall)}.`)
+  }
+  if (usedRequired.length > 0) {
+    lines.push(`В карточке есть отличительное свойство. Извещение остаётся, когда в тексте есть хотя бы одно из них: ${quotedWords(usedRequired)}. Обычное слово из каталога оставляет извещение только вместе с таким свойством.`)
+  }
+  const omitted = recallStems(companies).slice(RECALL_LIMIT)
+  const omittedRequired = required.slice(REQUIRED_LIMIT)
+  const leftOut = [...omitted, ...omittedRequired]
+  if (leftOut.length > 0) {
+    lines.push(`Эти слова карточки в отбор не вошли, потому что за один поиск берётся не больше ${RECALL_LIMIT} слов и не больше ${REQUIRED_LIMIT} свойств: ${quotedWords(leftOut)}.`)
+  }
+  return lines.join('\n\n')
+}
+
+export function companyCriteriaSection(companies: readonly CompanySearchProfile[] | undefined) {
+  if (!companies || companies.length === 0) return ''
+  const text = companyCriteriaText(companies).trim()
+  if (!text) return ''
+  return `\n\n\`\`\`nora-criteria\n${text}\n\`\`\`\n`
 }
 
 /** Anchors a company card insists on. Ordinary catalog nouns do not open the pool by themselves. */
@@ -370,8 +415,10 @@ export function companyTenderReply(input: {
   unreadable?: boolean
   seenBefore?: number
   showAll?: boolean
+  companies?: readonly CompanySearchProfile[]
 }) {
   const head = input.names ? `Компании: ${input.names}.\n` : ''
+  const criteria = companyCriteriaSection(input.companies)
   const found = input.found ?? 0
   const archiveLeft = input.left ?? 0
   const seenCount = (input.seenBefore ?? 0) + input.reviewed.length
@@ -384,11 +431,11 @@ export function companyTenderReply(input: {
     return notice ? [{ notice, reason: pick.reason }] : []
   }).slice(0, COMPANY_MODEL_LIMIT)
   if (input.reviewed.length === 0) {
-    if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.`
+    if (found === 0) return `${head}По заданию компании в скачанном архиве подходящих извещений не нашлось.${criteria}`
     if (held > 0) {
-      return `${head}В архиве ${found} извещений по карточке. Модель посмотрела ${seenCount} и остановилась: за один поиск ей отдаётся не больше ${COMPANY_MODEL_LIMIT}. Остальные ${held} ей не отправлялись.`
+      return `${head}В архиве ${found} извещений по карточке. Модель посмотрела ${seenCount} и остановилась: за один поиск ей отдаётся не больше ${COMPANY_MODEL_LIMIT}. Остальные ${held} ей не отправлялись.${criteria}`
     }
-    return `${head}В архиве ${found} извещений по карточке. Все они уже просмотрены, дальше смотреть нечего.`
+    return `${head}В архиве ${found} извещений по карточке. Все они уже просмотрены, дальше смотреть нечего.${criteria}`
   }
   const fit = input.unreadable
     ? 'Агент не смог разобрать выборку.'
@@ -426,7 +473,7 @@ export function companyTenderReply(input: {
     return input.showAll && reason ? quoteFit(body) : body
   })
   const body = cards.length > 0 ? `\n\n${cards.join('\n\n---\n\n')}\n\n${closing}` : `\n\n${closing}`
-  return `${head}${opening}${body}${seen}`
+  return `${head}${opening}${criteria}${body}${seen}`
 }
 
 export const COMPANY_TALK_SYSTEM = [
