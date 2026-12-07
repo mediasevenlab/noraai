@@ -130,6 +130,19 @@ export const procurementNoticeCardSchema = z
 
 export type ProcurementNoticeCard = z.infer<typeof procurementNoticeCardSchema>
 
+const procurementPassSchema = z
+  .object({
+    phase: z.string(),
+    day: z.string(),
+    done: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+    note: z.string(),
+    removed: z.number().int().nonnegative(),
+    cellsDone: z.number().int().nonnegative(),
+    cellsTotal: z.number().int().nonnegative(),
+  })
+  .strict()
+
 export const procurementSyncSchema = z
   .object({
     running: z.boolean(),
@@ -149,16 +162,12 @@ export const procurementSyncSchema = z
     sweepDone: z.number().int().nonnegative(),
     sweepTotal: z.number().int().nonnegative(),
     sweepNote: z.string(),
-    closure: z
-      .object({
-        phase: z.string(),
-        day: z.string(),
-        done: z.number().int().nonnegative(),
-        total: z.number().int().nonnegative(),
-        note: z.string(),
-        removed: z.number().int().nonnegative(),
-        cellsDone: z.number().int().nonnegative(),
-        cellsTotal: z.number().int().nonnegative(),
+    closure: procurementPassSchema,
+    absence: procurementPassSchema,
+    stage: procurementPassSchema
+      .extend({
+        kept: z.number().int().nonnegative(),
+        missed: z.number().int().nonnegative(),
       })
       .strict(),
   })

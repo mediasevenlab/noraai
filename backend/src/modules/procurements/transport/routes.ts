@@ -12,6 +12,17 @@ import { EisFailure } from '../domain/errors'
 type SampleService = ReturnType<typeof createProcurementSampleService>
 type ListService = ReturnType<typeof createProcurementListService>
 
+type ProcurementPass = {
+  phase: string
+  day: string
+  done: number
+  total: number
+  note: string
+  removed: number
+  cellsDone: number
+  cellsTotal: number
+}
+
 export function createProcurementRoutes(options: {
   requireAuth: MiddlewareHandler<AuthHttpEnv>
   service: SampleService
@@ -34,16 +45,9 @@ export function createProcurementRoutes(options: {
     sweepDone: number
     sweepTotal: number
     sweepNote: string
-    closure: {
-      phase: string
-      day: string
-      done: number
-      total: number
-      note: string
-      removed: number
-      cellsDone: number
-      cellsTotal: number
-    }
+    closure: ProcurementPass
+    absence: ProcurementPass
+    stage: ProcurementPass & { kept: number; missed: number }
   }
   saved: (page: number, raw: { text?: string; phrases?: readonly string[]; laws?: readonly string[]; rank?: boolean }) => {
     total: number

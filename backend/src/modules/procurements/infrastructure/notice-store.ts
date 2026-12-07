@@ -2,7 +2,9 @@ import { mkdirSync, readFileSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { Database } from 'bun:sqlite'
 
+import { absenceCellsDone, initialAbsencePlan, type AbsencePlan } from '../domain/absence-sync'
 import { CLOSURE_KINDS, closureCellsDone, closureKindAfterTrim, initialClosurePlan, type ClosurePlan } from '../domain/closure-sync'
+import { initialStagePlan, type StagePlan } from '../domain/stage-sync'
 import { chatStillOpen, deadlineMillis } from '../domain/keep-notice'
 import { excerptAround, noticeBody } from '../domain/notice-text'
 import { readPackCard, presentDate } from '../domain/pack-card'
@@ -55,7 +57,11 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
   if (!columns.some((column) => column.name === 'deadline_ms')) {
     db.run(`ALTER TABLE notices ADD COLUMN deadline_ms INTEGER NOT NULL DEFAULT 0`)
   }
+  if (!columns.some((column) => column.name === 'stage_checked')) {
+    db.run(`ALTER TABLE notices ADD COLUMN stage_checked INTEGER NOT NULL DEFAULT 0`)
+  }
   db.run(`CREATE INDEX IF NOT EXISTS notices_saved_order ON notices (status, published, number)`)
+  db.run(`CREATE INDEX IF NOT EXISTS notices_stage_open ON notices(number) WHERE status = 'saved' AND deadline = '' AND stage_checked = 0`)
   db.run(`CREATE INDEX IF NOT EXISTS notices_expired ON notices(deadline_ms) WHERE status = 'saved' AND deadline_ms > 0`)
   db.run(`CREATE INDEX IF NOT EXISTS notices_deadline_raw ON notices(number) WHERE deadline_ms = 0 AND deadline != ''`)
   const textReady = openTextIndex(db)
@@ -65,6 +71,14 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
     json TEXT NOT NULL
   )`)
   db.run(`CREATE TABLE IF NOT EXISTS closure_plan (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT NOT NULL
+  )`)
+  db.run(`CREATE TABLE IF NOT EXISTS absence_plan (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    json TEXT NOT NULL
+  )`)
+  db.run(`CREATE TABLE IF NOT EXISTS stage_plan (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     json TEXT NOT NULL
   )`)
@@ -82,6 +96,18 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
   const readClosure = db.query(`SELECT json FROM closure_plan WHERE id = 1`)
   const writeClosure = db.query(`INSERT INTO closure_plan (id, json) VALUES (1, $json)
     ON CONFLICT(id) DO UPDATE SET json = excluded.json`)
+  let readAbsence = db.query(`SELECT json FROM absence_plan WHERE id = 1`)
+  let writeAbsence = db.query(`INSERT INTO absence_plan (id, json) VALUES (1, $json)
+    ON CONFLICT(id) DO UPDATE SET json = excluded.json`)
+  let readStage = db.query(`SELECT json FROM stage_plan WHERE id = 1`)
+  let writeStage = db.query(`INSERT INTO stage_plan (id, json) VALUES (1, $json)
+    ON CONFLICT(id) DO UPDATE SET json = excluded.json`)
+  let nextStage = db.query(`SELECT number FROM notices
+    WHERE status = 'saved' AND deadline = '' AND stage_checked = 0
+    ORDER BY number LIMIT 1`)
+  let markStage = db.query(`UPDATE notices SET stage_checked = 1 WHERE number = $number`)
+  let countStage = db.query(`SELECT COUNT(*) AS count FROM notices
+    WHERE status = 'saved' AND deadline = '' AND stage_checked = 0`)
 
   return {
     dir,
@@ -194,6 +220,70 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
     },
     saveClosurePlan(plan: ClosurePlan) {
       writeClosure.run({ $json: JSON.stringify(plan) })
+    },
+    absencePlan(): AbsencePlan {
+      const row = readAbsence.get() as { json: string } | null
+      const parsed = row ? JSON.parse(row.json) as AbsencePlan : null
+      if (parsed?.mode === 'absence') {
+        const plan = { ...initialAbsencePlan(moscowDate(now())), ...parsed, mode: 'absence' as const }
+        if (plan.paceStartedAt) return plan
+        const today = moscowDate(now())
+        const stamped = {
+          ...plan,
+          paceStartedAt: now().toISOString(),
+          paceBaseDone: absenceCellsDone(plan, today),
+        }
+        writeAbsence.run({ $json: JSON.stringify(stamped) })
+        return stamped
+      }
+      const fresh = {
+        ...initialAbsencePlan(moscowDate(now())),
+        startedAt: now().toISOString(),
+        paceStartedAt: now().toISOString(),
+        paceBaseDone: 0,
+      }
+      writeAbsence.run({ $json: JSON.stringify(fresh) })
+      return fresh
+    },
+    saveAbsencePlan(plan: AbsencePlan) {
+      writeAbsence.run({ $json: JSON.stringify(plan) })
+    },
+    stagePlan(): StagePlan {
+      const row = readStage.get() as { json: string } | null
+      const parsed = row ? JSON.parse(row.json) as StagePlan : null
+      if (parsed?.mode === 'stage') {
+        const plan = { ...initialStagePlan(), ...parsed, mode: 'stage' as const }
+        if (plan.paceStartedAt) return plan
+        const stamped = {
+          ...plan,
+          paceStartedAt: now().toISOString(),
+          paceBaseDone: plan.checked,
+        }
+        writeStage.run({ $json: JSON.stringify(stamped) })
+        return stamped
+      }
+      const fresh = {
+        ...initialStagePlan(),
+        startedAt: now().toISOString(),
+        paceStartedAt: now().toISOString(),
+      }
+      writeStage.run({ $json: JSON.stringify(fresh) })
+      return fresh
+    },
+    saveStagePlan(plan: StagePlan) {
+      writeStage.run({ $json: JSON.stringify(plan) })
+    },
+    nextStageNumber() {
+      const row = nextStage.get() as { number: string } | null
+      return row?.number ?? null
+    },
+    markStageSeen(number: string) {
+      if (!/^\d+$/.test(number)) return
+      markStage.run({ $number: number })
+    },
+    stageRemaining() {
+      const row = countStage.get() as { count: number }
+      return row.count
     },
     /** Removes a saved notice that has no application deadline. Dated notices stay for the expiry job. */
     dropUndated(number: string) {
@@ -313,7 +403,19 @@ export function openNoticeStore(dir: string, now = () => new Date()) {
       return expireNextNotice(dir, db, now().getTime())
     },
     close() {
+      // These statements keep the sqlite file open on Windows until they are collected.
+      for (const statement of [readAbsence, writeAbsence, readStage, writeStage, nextStage, markStage, countStage]) {
+        statement.finalize()
+      }
+      readAbsence = undefined as never
+      writeAbsence = undefined as never
+      readStage = undefined as never
+      writeStage = undefined as never
+      nextStage = undefined as never
+      markStage = undefined as never
+      countStage = undefined as never
       db.close()
+      Bun.gc(true)
     },
   }
 }

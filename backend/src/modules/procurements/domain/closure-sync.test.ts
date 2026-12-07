@@ -9,7 +9,10 @@ test('closing documents walk kinds, then regions, then the previous day', () => 
   const first = initialClosurePlan('2026-11-26')
   expect(closureCell(first)).toMatchObject({ day: '2026-11-26', region: '01', documentType: 'epProtocolEZT2020Final' })
   expect(closureCell(advanceClosure(first, now)).documentType).toBe('epNotificationCancel')
-  expect(CLOSURE_KINDS.some((kind) => kind.documentType === 'epProtocolEF2020Final')).toBe(false)
+  const documentTypes: readonly string[] = CLOSURE_KINDS.map((kind) => kind.documentType)
+  expect(documentTypes.includes('epProtocolEF2020Final')).toBe(false)
+  expect(CLOSURE_KINDS.at(-1)?.documentType).toBe('epNoticeApplicationsAbsence')
+  expect(closureKindAfterTrim(0, 8)).toBe(0)
   expect(closureKindAfterTrim(2, 11)).toBe(1)
   expect(closureKindAfterTrim(6, 11)).toBe(3)
   const lastKind = { ...first, kindIndex: CLOSURE_KINDS.length - 1 }

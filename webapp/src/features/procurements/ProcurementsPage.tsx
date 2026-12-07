@@ -309,6 +309,12 @@ function DownloadProgress({ sync }: { sync: ProcurementSync }) {
         total={sync.sweepTotal}
       />
       <ClosureProgress sync={sync} />
+      <PassMeter
+        active={sync.absence.phase === 'absence'}
+        label="Заявок не было"
+        pass={sync.absence}
+      />
+      <StageMeter sync={sync} />
       <Meter
         done={sync.indexed}
         label="Разбор для поиска"
@@ -340,6 +346,56 @@ function ClosureProgress({ sync }: { sync: ProcurementSync }) {
         `Снято карточек: ${grouped(sync.closure.removed)}`,
       ]}
       total={sync.closure.total}
+    />
+  )
+}
+
+function PassMeter({
+  active,
+  label,
+  pass,
+}: {
+  active: boolean
+  label: string
+  pass: ProcurementSync['absence']
+}) {
+  return (
+    <Meter
+      done={pass.done}
+      label={label}
+      lines={[
+        `${active ? 'Сейчас' : 'Последняя позиция'}: ${pass.day}`,
+        active
+          ? `Первый проход: ${grouped(pass.cellsDone)} из ${grouped(pass.cellsTotal)}`
+          : 'Первый проход закончен',
+        active ? `Осталось ${pass.note}` : '',
+        `Снято карточек: ${grouped(pass.removed)}`,
+      ].filter(Boolean)}
+      total={pass.total}
+    />
+  )
+}
+
+function StageMeter({ sync }: { sync: ProcurementSync }) {
+  const active = sync.stage.phase === 'stage'
+  const headline = active
+    ? `Проверено: ${grouped(sync.stage.done)} из ${grouped(sync.stage.total)}`
+    : sync.stage.phase === 'stage-empty'
+      ? 'Карточек без срока нет'
+      : 'Проверка закончена'
+  return (
+    <Meter
+      done={sync.stage.done}
+      label="Стадия на сайте"
+      lines={[
+        `Сейчас: ${sync.stage.day}`,
+        headline,
+        active ? `Осталось ${sync.stage.note}` : '',
+        `Снято карточек: ${grouped(sync.stage.removed)}`,
+        `Ещё идут: ${grouped(sync.stage.kept)}`,
+        `Пропущено: ${grouped(sync.stage.missed)}`,
+      ].filter(Boolean)}
+      total={sync.stage.total}
     />
   )
 }

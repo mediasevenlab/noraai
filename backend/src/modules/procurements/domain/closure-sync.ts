@@ -11,6 +11,7 @@ export const CLOSURE_KINDS = [
   { subsystem: 'RI223', documentType: 'purchaseContract', label: 'договор в извещении 223-ФЗ' },
   { subsystem: 'RD223', documentType: 'contract', label: 'договор 223-ФЗ' },
   { subsystem: 'RGK', documentType: 'contract', label: 'контракт 44-ФЗ' },
+  { subsystem: 'PRIZ', documentType: 'epNoticeApplicationsAbsence', label: 'заявок не было' },
 ] as const
 
 export type ClosurePlan = {
