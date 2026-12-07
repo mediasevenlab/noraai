@@ -4,16 +4,15 @@ import type { AuthHttpEnv } from '../auth'
 import { startAbsenceSync } from './application/absence-sync-loop'
 import { startClosureSync } from './application/closure-sync-loop'
 import { startPackSync } from './application/pack-sync-loop'
-import { startStageSync } from './application/stage-sync-loop'
 import { createProcurementListService } from './application/list-service'
 import { createProcurementSampleService } from './application/sample-service'
 import { EisFailure } from './domain/errors'
 import { absenceStatus } from './domain/absence-sync'
 import { closureStatus } from './domain/closure-sync'
-import { stageSearchUrl, stageStatus } from './domain/stage-sync'
+import { stoppedStageStatus } from './domain/stage-sync'
 import { packActivity, packEta, PACK_KINDS, PACK_REGIONS } from './domain/pack-sync'
 import { downloadRegionPack, downloadSampleNotice } from './infrastructure/eis-archive'
-import { downloadOpenNotices, readPublicPage } from './infrastructure/eis-open-list'
+import { downloadOpenNotices } from './infrastructure/eis-open-list'
 import { openNoticeStore, startNoticeExpiry, startNoticeTextIndex } from './infrastructure/notice-store'
 import { createProcurementRoutes } from './transport/routes'
 
@@ -99,22 +98,11 @@ export function createProcurementsModule(options: {
         download: (cell, signal) => downloadRegionPack(options.token!, cell, signal),
       })
     : null
-  const staging = store
-    ? startStageSync({
-        store,
-        download: (number, signal) => {
-          const url = stageSearchUrl(number)
-          if (!url) throw new EisFailure('ЕИС сейчас не отвечает.')
-          return readPublicPage(url, signal)
-        },
-      })
-    : null
   const indexing = store ? startNoticeTextIndex(store) : null
   const expiry = store ? startNoticeExpiry(store) : null
   if (running) console.log('Procurement pack sync started')
   if (closing) console.log('Procurement closure sync started')
   if (absence) console.log('Procurement absence sync started')
-  if (staging) console.log('Procurement stage sync started')
   const routes = createProcurementRoutes({
     requireAuth: options.requireAuth,
     service,
@@ -145,7 +133,7 @@ export function createProcurementsModule(options: {
         sweepNote: activity.note,
         closure: closureStatus(store.closurePlan(), new Date()),
         absence: absenceStatus(store.absencePlan(), new Date()),
-        stage: stageStatus(store.stagePlan(), store.stageRemaining(), new Date()),
+        stage: stoppedStageStatus(),
       }
     },
     saved: (page: number, raw: { text?: string; phrases?: readonly string[]; laws?: readonly string[]; rank?: boolean }) => store?.savedPage(page, raw) ?? { total: 0, page: 1, pageCount: 1, notices: [] },
@@ -158,7 +146,6 @@ export function createProcurementsModule(options: {
       await running?.stop()
       await closing?.stop()
       await absence?.stop()
-      await staging?.stop()
       await indexing?.stop()
       await expiry?.stop()
       store?.close()

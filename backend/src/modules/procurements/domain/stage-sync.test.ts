@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import { finishedPurchaseStage, initialStagePlan, stageOfSearch, stagePageReady, stageSearchUrl, stageStatus } from './stage-sync'
+import { finishedPurchaseStage, initialStagePlan, stageOfSearch, stagePageReady, stageSearchUrl, stageStatus, stoppedStageStatus } from './stage-sync'
 
 const CARD = (number: string, status: string) => `
 <div class="search-registry-entry-block">
@@ -55,4 +55,8 @@ test('the stage bar is checked notices against those still waiting', () => {
   expect(done.done).toBe(done.total)
   expect(done.note).toBe('Проверка закончена')
   expect(stageStatus(initialStagePlan(), 0, now).phase).toBe('stage-empty')
+  const stopped = stoppedStageStatus()
+  expect(stopped.phase).toBe('stage-stopped')
+  expect(stopped.total).toBe(0)
+  expect(stopped.note).toContain('не робот')
 })

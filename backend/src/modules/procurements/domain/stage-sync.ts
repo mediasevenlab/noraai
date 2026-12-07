@@ -58,6 +58,21 @@ export function stageSearchUrl(number: string) {
   return `https://zakupki.gov.ru/epz/order/extendedsearch/results.html?searchString=${number}&morphology=on&pageNumber=1&sortDirection=false&recordsPerPage=_10&showLotsInfoHidden=false&sortBy=UPDATE_DATE&fz44=on&fz223=on&ppRf615=on&af=on&currencyIdGeneral=-1`
 }
 
+export function stoppedStageStatus() {
+  return {
+    phase: 'stage-stopped',
+    day: '',
+    done: 0,
+    total: 0,
+    note: 'Сайт закупок просит подтвердить, что это не робот',
+    removed: 0,
+    kept: 0,
+    missed: 0,
+    cellsDone: 0,
+    cellsTotal: 0,
+  }
+}
+
 export function stageStatus(plan: StagePlan, remaining: number, now: Date) {
   const done = plan.checked
   const total = done + remaining

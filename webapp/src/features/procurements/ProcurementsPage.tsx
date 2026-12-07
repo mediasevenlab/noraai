@@ -377,6 +377,20 @@ function PassMeter({
 }
 
 function StageMeter({ sync }: { sync: ProcurementSync }) {
+  if (sync.stage.phase === 'stage-stopped') {
+    return (
+      <Meter
+        done={0}
+        label="Стадия на сайте"
+        lines={[
+          'Остановлена',
+          'Сервер получает страницу «Проверяем, что вы не робот», а не карточку закупки.',
+          'Завершённые без срока снимает очередь «Заявок не было».',
+        ]}
+        total={0}
+      />
+    )
+  }
   const active = sync.stage.phase === 'stage'
   const headline = active
     ? `Проверено: ${grouped(sync.stage.done)} из ${grouped(sync.stage.total)}`
